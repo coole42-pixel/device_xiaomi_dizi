@@ -1,0 +1,101 @@
+diff --git a/techpack/display/msm/dsi/dsi_display.c b/techpack/display/msm/dsi/dsi_display.c
+index 7058cc1d0..42685d6ad 100644
+--- a/techpack/display/msm/dsi/dsi_display.c
++++ b/techpack/display/msm/dsi/dsi_display.c
+@@ -5575,6 +5575,46 @@ static void dsi_display_ruan_flex_timing(struct dsi_display_mode *mode,
+ 	struct dsi_mode_info base = *t;
+ 	u32 vfp, hfp, line_fps;
+ 
++	if (t->h_active == 1600 && t->v_active == 2560 &&
++	    t->h_front_porch == 30 && t->h_back_porch == 20) {
++		switch (t->refresh_rate) {
++		case 90:
++			t->v_front_porch = 26;
++			t->h_front_porch = 124;
++			t->h_back_porch = 124;
++			DSI_INFO("%u Hz: n83 stock timing, vfp %u hfp %u hbp %u\n",
++				 t->refresh_rate, t->v_front_porch,
++				 t->h_front_porch, t->h_back_porch);
++			return;
++		case 50:
++			t->v_front_porch = 2232;
++			t->h_front_porch = 124;
++			t->h_back_porch = 124;
++			DSI_INFO("%u Hz: n83 stock timing, vfp %u hfp %u hbp %u\n",
++				 t->refresh_rate, t->v_front_porch,
++				 t->h_front_porch, t->h_back_porch);
++			return;
++		case 48:
++			t->v_front_porch = 2439;
++			t->h_front_porch = 124;
++			t->h_back_porch = 124;
++			DSI_INFO("%u Hz: n83 stock timing, vfp %u hfp %u hbp %u\n",
++				 t->refresh_rate, t->v_front_porch,
++				 t->h_front_porch, t->h_back_porch);
++			return;
++		case 30:
++			t->v_front_porch = 5542;
++			t->h_front_porch = 124;
++			t->h_back_porch = 124;
++			DSI_INFO("%u Hz: n83 stock timing, vfp %u hfp %u hbp %u\n",
++				 t->refresh_rate, t->v_front_porch,
++				 t->h_front_porch, t->h_back_porch);
++			return;
++		default:
++			break;
++		}
++	}
++
+ 	base.v_front_porch = base_vfp;
+ 	if (dsi_display_dfps_calc_front_porch(base_fps, 120,
+ 			dsi_h_total_dce(&base), DSI_V_TOTAL(&base),
+diff --git a/techpack/display/msm/sde/sde_core_perf.c b/techpack/display/msm/sde/sde_core_perf.c
+index c99dd296c..08edb0c3b 100644
+--- a/techpack/display/msm/sde/sde_core_perf.c
++++ b/techpack/display/msm/sde/sde_core_perf.c
+@@ -367,6 +367,8 @@ int sde_core_perf_crtc_check(struct drm_crtc *crtc,
+ 
+ 	for (i = SDE_POWER_HANDLE_DBUS_ID_MNOC;
+ 			i < SDE_POWER_HANDLE_DBUS_ID_MAX; i++) {
++		if (i == SDE_POWER_HANDLE_DBUS_ID_DDR_RT)
++			continue;
+ 		bw_sum_of_intfs = sde_cstate->new_perf.bw_ctl[i];
+ 		curr_client_type = sde_crtc_get_client_type(crtc);
+ 
+diff --git a/techpack/display/msm/sde/sde_encoder.c b/techpack/display/msm/sde/sde_encoder.c
+index dcc69d2f5..a1529304d 100644
+--- a/techpack/display/msm/sde/sde_encoder.c
++++ b/techpack/display/msm/sde/sde_encoder.c
+@@ -7087,7 +7087,7 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
+ 	/* delay frame kickoff based on expected present time */
+ 	_sde_encoder_delay_kickoff_processing(sde_enc);
+ #ifdef MI_DISPLAY_MODIFY
+-	/* ruan: send the touch scan setting for the new rate after kickoff */
++	/* ruan/dizi: match stock 5.10 VRR pen/touch scan switching sequence */
+ 	if (dsi_display && dsi_panel_has_fps_pen(dsi_display->panel) &&
+ 	    sde_enc->disp_info.intf_type == DRM_MODE_CONNECTOR_DSI &&
+ 	    (adj_mode.dsi_mode_flags & DSI_MODE_FLAG_VRR)) {
+@@ -7097,17 +7097,12 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
+ 		ruan_fps_pen = true;
+ 		mutex_lock(&dsi_display->panel->panel_lock);
+ 		sde_encoder_vid_wait_for_active(drm_enc);
+-		/*
+-		 * With stock_scan_modes, 120 and 60 Hz scan touch one way and
+-		 * 90/50/48/30 Hz the other. Running a frame of one family in
+-		 * the other family's scan mode
+-		 * makes the panel raise its error line and get reset, so switch
+-		 * the scan mode first, let one frame pass, then change the
+-		 * timing (and send the setting again after it).
+-		 */
+-		if (dsi_panel_fps_flex_scan(from) !=
+-		    dsi_panel_fps_flex_scan(to)) {
+-			dsi_panel_set_fps_pen_locked(dsi_display->panel, to);
++		if (from == 60 && to != 120 &&
++		    dsi_display->panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_DISP_PEN_CLEAR].count) {
++			rc = dsi_panel_tx_cmd_set(dsi_display->panel,
++						  DSI_CMD_SET_DISP_PEN_CLEAR, false);
++			if (rc)
++				pr_err("Failed to send DSI_CMD_SET_DISP_PEN_CLEAR command\n");
+ 			sde_encoder_wait_for_event(drm_enc, MSM_ENC_VBLANK);
+ 			sde_encoder_vid_wait_for_active(drm_enc);
+ 		}
