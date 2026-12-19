@@ -5,13 +5,25 @@
 #
 # Apply patches required to build AOSPA calcite (Android 17) for Xiaomi Redmi Pad Pro (dizi).
 #
-# Applied (2 platform patches + 1 vendor namespace fix):
+# Applied:
 #   1. frameworks/native: 0001-renderengine-Force-realtime-Vulkan-queue-priority-wh.patch
 #      (Adreno V@0615.98 exposes VK_EXT_global_priority without _query; retries REALTIME->HIGH->MEDIUM.)
 #   2. build/make:        0001-releasetools-accept-target-files-zips-in-PartitionMa.patch
 #      (Common.py PartitionMapFromTargetFiles still assumes an extracted directory on calcite.)
 #   3. vendor/xiaomi/dizi/Android.bp:
-#      Replace nonexistent/root-namespace EvoX/Lineage soong_namespace imports with AOSPA calcite paths.
+#      Replace nonexistent/root-namespace EvoX/Lineage soong_namespace imports with AOSPA calcite paths,
+#      drop duplicate HIDL libs (bluetooth_audio@1.0, fm@1.0), and drop msm_irqbalance (provided by QTI perf).
+#   4. vendor/xiaomi/dizi/:
+#      Strip leftover Dolby C2/DMS entries, colliding perf/qspm entries (msm_irqbalance.conf, qspm.policy,
+#      vendor.qti.qspmhal@1.0-service[.rc]), and com.android.providers.telephony from telephony_packages.xml.
+#   5. device/xiaomi/dizi-kernel/Android.bp:
+#      Expose root-namespace QTI kernel_headers and AudioReach/vendor compatibility targets.
+#   6. packages/apps/Launcher3/res/xml/device_profiles.xml:
+#      Drop launcher:isScalable="true" on 6_by_5/5_by_8/desktop_6_by_5 (no minCellWidth/Height -> scale=Infinity).
+#   7. vendor/aospa/overlay/ParanoidLauncherOverlay/res/values/config.xml:
+#      Remove stale bool/config_header_protection_supported resource.
+#   8. hardware/interfaces/bluetooth/audio/aidl/default/service.cpp:
+#      Remove QTI early-return blocking AOSP IBluetoothAudioProviderFactory/default AIDL registration.
 #
 # Skipped (3 EvoX/Lineage patches not needed on AOSPA calcite):
 #   - system/core:    0001-init-Keep-data-resource-cache-on-upgrade.patch
@@ -119,6 +131,32 @@ for mod in ("com.qualcomm.qti.bluetooth_audio@1.0", "vendor.qti.hardware.fm@1.0"
     else:
         print(f"SKIP (already removed): {mod}")
 
+# Remove msm_irqbalance prebuilt binary (now provided by vendor/qcom/common/vendor/perf).
+irq_pat = re.compile(
+    r'\ncc_prebuilt_binary \{\n    name: "msm_irqbalance",.*?\n\}\n',
+    re.S,
+)
+if irq_pat.search(content):
+    content = irq_pat.sub("\n", content, count=1)
+    print("APPLY: removed duplicate prebuilt msm_irqbalance from vendor/xiaomi/dizi/Android.bp")
+else:
+    print("SKIP (already removed): msm_irqbalance")
+
+# Rename 3 soc_specific prebuilt libs that collide in Make's global module namespace with
+# system_ext_specific modules in vendor/qcom/common/system/perf, keeping their .so filenames via stem.
+for mod in ("vendor.qti.hardware.limits@1.0", "vendor.qti.hardware.limits@1.1", "vendor.qti.qspmhal@1.0"):
+    if f'    name: "{mod}_vendor",' in content:
+        print(f"SKIP (already renamed): {mod}")
+    else:
+        def_pat = re.compile(r'^([ \t]+)name: "' + re.escape(mod) + r'",$', re.M)
+        if not def_pat.search(content):
+            print(f"ERROR: module definition not found for {mod} in vendor/xiaomi/dizi/Android.bp", file=sys.stderr)
+            sys.exit(1)
+        content = def_pat.sub(rf'\1name: "{mod}_vendor",\n\1stem: "{mod}",', content, count=1)
+        ref_pat = re.compile(r'^([ \t]+)"' + re.escape(mod) + r'",$', re.M)
+        content = ref_pat.sub(rf'\1"{mod}_vendor",', content)
+        print(f"APPLY: renamed {mod} -> {mod}_vendor (with stem) in vendor/xiaomi/dizi/Android.bp")
+
 if content != orig:
     with open(bp_path, "w", encoding="utf-8") as f:
         f.write(content)
@@ -163,13 +201,120 @@ patch_file(
 patch_file(
     "dizi-vendor.mk",
     lambda s: re.sub(
-        r'^.*(?:vendor\.dolby\.hardware\.dms@2\.0-service\.rc|vendor\.dolby\.media\.c2@1\.0-service\.rc|media_codecs_dolby_audio\.xml|vendor\.dolby\.hardware\.dms\.xml).*\r?\n',
-        '',
-        s,
+        r'^([ \t]+)(vendor\.qti\.(?:hardware\.limits@1\.[01]|qspmhal@1\.0))([ \t]*\\?)$',
+        r'\1\2_vendor\3',
+        re.sub(
+            r'^(?:'
+            r'.*(?:vendor\.dolby\.hardware\.dms@2\.0-service\.rc|vendor\.dolby\.media\.c2@1\.0-service\.rc|media_codecs_dolby_audio\.xml|vendor\.dolby\.hardware\.dms\.xml).*'
+            r'|.*proprietary/vendor/etc/msm_irqbalance\.conf.*'
+            r'|.*proprietary/vendor/etc/seccomp_policy/qspm\.policy.*'
+            r'|.*proprietary/vendor/etc/init/vendor\.qti\.qspmhal@1\.0-service\.rc.*'
+            r'|[ \t]+msm_irqbalance[ \t]*\\?'
+            r'|[ \t]+vendor\.qti\.qspmhal@1\.0-service[ \t]*\\?'
+            r')\r?\n',
+            '',
+            s,
+            flags=re.M,
+        ),
         flags=re.M,
     ),
 )
+patch_file(
+    "proprietary/vendor/etc/telephony_packages.xml",
+    lambda s: re.sub(
+        r'[ \t]*<packageinfo name="com\.android\.providers\.telephony" path="/system/priv-app/TelephonyProvider" />\r?\n',
+        '',
+        s,
+    ),
+)
 PY
+fi
+
+# Fix H1: Launcher3 6_by_5, 5_by_8, and desktop_6_by_5 declare isScalable="true" without
+# minCellWidth/minCellHeight/borderSpace, causing scale=Infinity -> INT_MAX/INT_MIN All Apps metrics.
+LAUNCHER_PROFILES="${TOP}/packages/apps/Launcher3/res/xml/device_profiles.xml"
+if [ -f "${LAUNCHER_PROFILES}" ]; then
+    python3 - "${LAUNCHER_PROFILES}" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8") as f:
+    orig = f.read()
+
+def strip_scalable(m):
+    return re.sub(r'[ \t]*launcher:isScalable="true"\r?\n', '', m.group(0))
+
+new = re.sub(
+    r'<grid-option\b[^>]*launcher:name="(?:6_by_5|5_by_8|desktop_6_by_5)"[^>]*>',
+    strip_scalable,
+    orig,
+    flags=re.S,
+)
+if new != orig:
+    ET.fromstring(new)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(new)
+    print("APPLY: removed launcher:isScalable=\"true\" from 6_by_5/5_by_8/desktop_6_by_5 in device_profiles.xml")
+else:
+    print("SKIP (already patched): packages/apps/Launcher3/res/xml/device_profiles.xml")
+PY
+else
+    echo "WARN: ${LAUNCHER_PROFILES} not found, skipping Launcher3 profile fix" >&2
+fi
+
+# Fix L7: Remove stale bool/config_header_protection_supported from ParanoidLauncherOverlay.
+LAUNCHER_OVERLAY="${TOP}/vendor/aospa/overlay/ParanoidLauncherOverlay/res/values/config.xml"
+if [ -f "${LAUNCHER_OVERLAY}" ]; then
+    python3 - "${LAUNCHER_OVERLAY}" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8") as f:
+    orig = f.read()
+
+new = re.sub(
+    r'(?:[ \t]*<!-- config used to determine if header protection is supported in AllApps -->\r?\n)?[ \t]*<bool name="config_header_protection_supported">true</bool>\r?\n',
+    '',
+    orig,
+)
+if new != orig:
+    ET.fromstring(new)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(new)
+    print("APPLY: removed stale config_header_protection_supported from ParanoidLauncherOverlay")
+else:
+    print("SKIP (already patched): vendor/aospa/overlay/ParanoidLauncherOverlay/res/values/config.xml")
+PY
+else
+    echo "WARN: ${LAUNCHER_OVERLAY} not found, skipping ParanoidLauncherOverlay cleanup" >&2
+fi
+
+# Fix H3: Re-enable AOSP IBluetoothAudioProviderFactory/default AIDL registration by removing
+# the QTI early-return workaround in hardware/interfaces/bluetooth/audio/aidl/default/service.cpp.
+BT_AUDIO_SVC="${TOP}/hardware/interfaces/bluetooth/audio/aidl/default/service.cpp"
+if [ -f "${BT_AUDIO_SVC}" ]; then
+    python3 - "${BT_AUDIO_SVC}" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8") as f:
+    orig = f.read()
+
+war_block = (
+    '    binder_status_t aidl_status_war = STATUS_UNKNOWN_ERROR;\n'
+    '    ALOGW_IF(aidl_status_war == STATUS_OK, "Could not register AOSP HAL, status=%d", aidl_status_war);\n'
+    '    return aidl_status_war;\n'
+)
+if war_block in orig:
+    new = orig.replace(war_block, '', 1)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(new)
+    print("APPLY: removed QTI early-return in bluetooth/audio/aidl/default/service.cpp")
+else:
+    print("SKIP (already patched): hardware/interfaces/bluetooth/audio/aidl/default/service.cpp")
+PY
+else
+    echo "WARN: ${BT_AUDIO_SVC} not found, skipping BT audio AIDL fix" >&2
 fi
 
 # Expose QTI kernel_headers and AudioReach/vendor compatibility modules in the root Soong

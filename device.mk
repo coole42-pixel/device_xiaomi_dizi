@@ -18,15 +18,16 @@ PRODUCT_COPY_FILES += $(LOCAL_PATH)-kernel/Image:kernel
 endif
 
 # Selective QTI common components:
-# -av, bt, usb are safe and avoid overlapping blobs in vendor/xiaomi/dizi.
+# -av, bt, perf, usb are safe and avoid overlapping blobs in vendor/xiaomi/dizi.
 # -wlan is intentionally excluded so device/qcom/wlan/parrot/wlan.mk does not pull
 #  adrastea/qca6490 modules or collide on cnss-daemon (dizi uses WCN6750 / qca6750).
 # -telephony is excluded (Wi-Fi-only tablet).
-# -display, media, adreno, alarm, perf, gps, init, keymaster, dsprpcd, qseecomd
+# -display, media, adreno, alarm, gps, init, keymaster, dsprpcd, qseecomd
 #  overlap with vendor/xiaomi/dizi's OS3.0.303.0 blobs and are handled explicitly below.
 TARGET_COMMON_QTI_COMPONENTS := \
     av \
     bt \
+    perf \
     usb
 
 # Enable virtual A/B OTA
@@ -381,6 +382,10 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     $(LOCAL_PATH)/configs/permissions/privapp-permissions-dizipen.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-dizipen.xml
+
+# Exclude face biometric feature (no hardware face sensor; avoids IVirtualHal polling loop)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/permissions/dizi_excluded_biometrics_features.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/dizi_excluded_biometrics_features.xml
 
 # No telephony on the Wi-Fi model. ruan (device/xiaomi/ruan, the 5G model)
 # inherits this file with DIZI_TELEPHONY := true.

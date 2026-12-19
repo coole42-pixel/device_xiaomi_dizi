@@ -120,8 +120,15 @@ BOARD_VENDOR_RAMDISK_KERNEL_MODULES := $(wildcard $(KERNEL_PATH)/modules/vendor_
 BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD := $(strip $(shell cat $(KERNEL_PATH)/modules/vendor_ramdisk/modules.load))
 BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD := $(strip $(shell cat $(KERNEL_PATH)/modules/vendor_ramdisk/modules.load.recovery))
 BOARD_VENDOR_RAMDISK_KERNEL_MODULES_BLOCKLIST_FILE := $(KERNEL_PATH)/modules/vendor_ramdisk/modules.blocklist
-BOARD_VENDOR_KERNEL_MODULES := $(wildcard $(KERNEL_PATH)/modules/vendor_dlkm/*.ko)
-BOARD_VENDOR_KERNEL_MODULES_LOAD := $(strip $(shell cat $(KERNEL_PATH)/modules/vendor_dlkm/modules.load))
+DIZI_EXCLUDED_DLKM_MODULES := \
+    millet_binder.ko \
+    millet_core.ko \
+    millet_hs.ko \
+    millet_oem_cgroup.ko \
+    millet_pkg.ko \
+    millet_sig.ko
+BOARD_VENDOR_KERNEL_MODULES := $(filter-out $(addprefix %/,$(DIZI_EXCLUDED_DLKM_MODULES)),$(wildcard $(KERNEL_PATH)/modules/vendor_dlkm/*.ko))
+BOARD_VENDOR_KERNEL_MODULES_LOAD := $(filter-out $(DIZI_EXCLUDED_DLKM_MODULES),$(strip $(shell cat $(KERNEL_PATH)/modules/vendor_dlkm/modules.load)))
 BOARD_VENDOR_KERNEL_MODULES_BLOCKLIST_FILE := $(KERNEL_PATH)/modules/vendor_dlkm/modules.blocklist
 
 # Source-built display driver (dizi-kernel modules-source/) instead of the stock msm_drm.ko,

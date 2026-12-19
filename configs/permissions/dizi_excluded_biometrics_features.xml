@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- dizi has no hardware face biometric sensor, and ParanoidSense does not yet
+     wire a FaceService provider on calcite; exclude android.hardware.biometrics.face
+     so SystemServer does not start FaceService and poll IVirtualHal/virtual forever. -->
+<permissions>
+    <unavailable-feature name="android.hardware.biometrics.face" />
+</permissions>
