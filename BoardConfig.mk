@@ -1,5 +1,6 @@
 #
 # Copyright (C) 2024 The LineageOS Project
+# SPDX-FileCopyrightText: Paranoid Android
 #
 # SPDX-License-Identifier: Apache-2.0
 #
@@ -41,7 +42,7 @@ AUDIO_FEATURE_ENABLED_PAL_HIDL := true
 AUDIO_FEATURE_ENABLED_PROXY_DEVICE := true
 
 TARGET_USES_QCOM_MM_AUDIO := false
-TARGET_PROVIDES_AUDIO_HAL = true
+TARGET_PROVIDES_AUDIO_HAL := true
 
 # Bootloader
 TARGET_BOOTLOADER_BOARD_NAME := parrot
@@ -50,25 +51,21 @@ TARGET_NO_BOOTLOADER := true
 # Display
 TARGET_SCREEN_DENSITY := 320
 
-# Filesystem
-TARGET_FS_CONFIG_GEN := $(DEVICE_PATH)/configs/config.fs
-
 # Hardware
 BOARD_USES_QCOM_HARDWARE := true
 
-# HIDL
-DEVICE_MATRIX_FILE := hardware/qcom-caf/common/compatibility_matrix.xml
+# HIDL / VINTF
+# Note: hardware/qcom-caf/common matrices are replaced by device/qcom/common/common.mk.
+# Keep device_framework_matrix.xml because vendor/xiaomi/dizi's c2_manifest_vendor_parrot.xml
+# still declares android.hardware.media.c2@1.0::IComponentStore/default1.
 DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
     $(DEVICE_PATH)/configs/hidl/device_framework_matrix.xml \
-    hardware/qcom-caf/common/vendor_framework_compatibility_matrix.xml \
     hardware/xiaomi/vintf/xiaomi_framework_compatibility_matrix.xml
 
 DEVICE_MANIFEST_FILE += \
     $(DEVICE_PATH)/configs/hidl/manifest.xml \
-    hardware/qcom-caf/sm8450/audio/primary-hal/configs/common/manifest_non_qmaa.xml \
-    hardware/qcom-caf/sm8450/audio/primary-hal/configs/common/manifest_non_qmaa_extn.xml
-
-DEVICE_FRAMEWORK_MANIFEST_FILE += $(DEVICE_PATH)/configs/hidl/framework_manifest.xml
+    vendor/qcom/opensource/audio-hal/primary-hal/configs/common/manifest_non_qmaa.xml \
+    vendor/qcom/opensource/audio-hal/primary-hal/configs/common/manifest_non_qmaa_extn.xml
 
 # Kernel (prebuilt stock GKI and vendor modules from OS3.0.303.0.WNSEUXM)
 KERNEL_PATH := $(DEVICE_PATH)-kernel
@@ -78,13 +75,10 @@ BOARD_KERNEL_PAGESIZE := 4096
 BOARD_KERNEL_IMAGE_NAME := Image
 BOARD_RAMDISK_USE_LZ4 := true
 
-# The sm7435 (garnet) kernel source only provides UAPI headers for the
-# QTI HALs; the stock GKI Image and dizi modules are what actually boot.
-TARGET_KERNEL_SOURCE := kernel/xiaomi/sm7435
-TARGET_KERNEL_CONFIG := \
-    gki_defconfig \
-    vendor/parrot_GKI.config
-TARGET_FORCE_PREBUILT_KERNEL := true
+# Exported SM7435 (parrot) 5.10 UAPI headers (supplemented with missing QTI techpack headers)
+TARGET_BOARD_KERNEL_HEADERS := $(DEVICE_PATH)/kernel-headers
+TARGET_HAS_GENERIC_KERNEL_HEADERS := true
+
 # The source-built GKI Image (dizi-kernel README) is the default since b39; it boots the same
 # stock dtb, dtbo and modules. DIZI_SOURCE_KERNEL=false selects the stock Image.
 DIZI_SOURCE_KERNEL ?= true
@@ -105,9 +99,9 @@ BOARD_KERNEL_CMDLINE := \
     video=vfb:640x400,bpp=32,memsize=3072000 \
     disable_dma32=on \
     sysctl.kernel.firmware_config.force_sysfs_fallback=1 \
-    bootinfo.fingerprint=$(LINEAGE_VERSION) \
-    mtdoops.fingerprint=$(LINEAGE_VERSION) \
-    swinfo.fingerprint=$(LINEAGE_VERSION) \
+    bootinfo.fingerprint=$(AOSPA_VERSION) \
+    mtdoops.fingerprint=$(AOSPA_VERSION) \
+    swinfo.fingerprint=$(AOSPA_VERSION) \
     androidboot.init_fatal_reboot_target=recovery
 
 BOARD_BOOTCONFIG := \
@@ -141,8 +135,6 @@ BOARD_VENDOR_KERNEL_MODULES := $(filter-out %/msm_drm.ko,$(BOARD_VENDOR_KERNEL_M
 endif
 
 # Partitions
--include vendor/lineage/config/BoardConfigReservedSize.mk
-
 BOARD_BOOTIMAGE_PARTITION_SIZE := 134217728
 BOARD_DTBOIMG_PARTITION_SIZE := 25165824
 BOARD_RECOVERYIMAGE_PARTITION_SIZE := 104857600
@@ -174,16 +166,17 @@ TARGET_COPY_OUT_VENDOR_DLKM := vendor_dlkm
 # Platform
 TARGET_BOARD_PLATFORM := parrot
 
+# Power (AOSPA PowerFeature extension for NT36532 DT2W)
+TARGET_POWER_FEATURE_EXT_LIB := //$(DEVICE_PATH)/power:libpowerfeature_ext_dizi
+
 # Recovery
 BOARD_EXCLUDE_KERNEL_FROM_RECOVERY_IMAGE := true
 TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/rootdir/etc/fstab.qcom
 TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
 TARGET_USERIMAGES_USE_F2FS := true
 
-# Sepolicy
-include device/lineage/sepolicy/libion/sepolicy.mk
-include device/lineage/sepolicy/libperfmgr/sepolicy.mk
-include device/qcom/sepolicy_vndr/SEPolicy.mk
+# Sepolicy (device/qcom/sepolicy_vndr/SEPolicy.mk is included automatically by BoardConfigAOSPA.mk)
+include vendor/aospa/sepolicy/libion/sepolicy.mk
 
 BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/private
@@ -222,12 +215,12 @@ BOARD_AVB_VBMETA_SYSTEM_ALGORITHM := SHA256_RSA4096
 BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
 BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX_LOCATION := 2
 
-# WiFi
+# WiFi (WCN6750 / qca6750)
 BOARD_WLAN_DEVICE := qcwcn
 BOARD_HOSTAPD_DRIVER := NL80211
-BOARD_HOSTAPD_PRIVATE_LIB := lib_driver_cmd_$(BOARD_WLAN_DEVICE)
+BOARD_HOSTAPD_PRIVATE_LIB := //hardware/qcom/wlan/qcwcn/wpa_supplicant_8_lib:lib_driver_cmd_$(BOARD_WLAN_DEVICE)
 BOARD_WPA_SUPPLICANT_DRIVER := NL80211
-BOARD_WPA_SUPPLICANT_PRIVATE_LIB := lib_driver_cmd_$(BOARD_WLAN_DEVICE)
+BOARD_WPA_SUPPLICANT_PRIVATE_LIB := //hardware/qcom/wlan/qcwcn/wpa_supplicant_8_lib:lib_driver_cmd_$(BOARD_WLAN_DEVICE)
 # (1 STA + 1 AP) or (1 STA + 1 of (P2P or NAN)) or (2 AP) or (2 STA)
 WIFI_HAL_INTERFACE_COMBINATIONS := {{{STA}, 1}, {{AP}, 1}}, {{{STA}, 1}, {{P2P, NAN}, 1}}, {{{AP}, 2}}, {{{STA}, 2}}
 WIFI_DRIVER_DEFAULT := qca_cld3
@@ -242,4 +235,3 @@ WPA_SUPPLICANT_VERSION := VER_0_8_X
 # Vendor (ruan sets DIZI_VENDOR := ruan for its own blobs)
 DIZI_VENDOR ?= dizi
 include vendor/xiaomi/$(DIZI_VENDOR)/BoardConfigVendor.mk
-

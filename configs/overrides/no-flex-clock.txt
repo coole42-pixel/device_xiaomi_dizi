@@ -1,2 +1,0 @@
-# Marker installed by dizi_no_flex_clock, whose only job is to override
-# SystemUIClocks-Flex (see Android.bp).

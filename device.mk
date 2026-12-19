@@ -1,8 +1,24 @@
 #
 # Copyright (C) 2024 The LineageOS Project
+# SPDX-FileCopyrightText: Paranoid Android
 #
 # SPDX-License-Identifier: Apache-2.0
 #
+
+# Platform (must be set before aospa-target.mk -> device/qcom/common/common.mk)
+TARGET_BOARD_PLATFORM := parrot
+
+# Selective QTI common components:
+# -av, bt, usb are safe and avoid overlapping blobs in vendor/xiaomi/dizi.
+# -wlan is intentionally excluded so device/qcom/wlan/parrot/wlan.mk does not pull
+#  adrastea/qca6490 modules or collide on cnss-daemon (dizi uses WCN6750 / qca6750).
+# -telephony is excluded (Wi-Fi-only tablet).
+# -display, media, adreno, alarm, perf, gps, init, keymaster, dsprpcd, qseecomd
+#  overlap with vendor/xiaomi/dizi's OS3.0.303.0 blobs and are handled explicitly below.
+TARGET_COMMON_QTI_COMPONENTS := \
+    av \
+    bt \
+    usb
 
 # Enable virtual A/B OTA
 $(call inherit-product, $(SRC_TARGET_DIR)/product/virtual_ab_ota/launch_with_vendor_ramdisk.mk)
@@ -16,9 +32,6 @@ PRODUCT_AAPT_CONFIG := normal large xlarge
 PRODUCT_AAPT_PREF_CONFIG := xhdpi
 
 $(call inherit-product, frameworks/native/build/tablet-10in-xhdpi-2048-dalvik-heap.mk)
-
-# Qualcomm
-$(call inherit-product, hardware/qcom-caf/common/common.mk)
 
 # A/B
 AB_OTA_POSTINSTALL_CONFIG += \
@@ -42,7 +55,10 @@ BOARD_SHIPPING_API_LEVEL := 31
 PRODUCT_SHIPPING_API_LEVEL := $(BOARD_SHIPPING_API_LEVEL)
 
 # Audio
-$(call soong_config_set_bool, android_hardware_audio, skip_speaker_layout_channel_mask_field, true)
+$(call soong_config_set_bool,android_hardware_audio,skip_speaker_layout_channel_mask_field,true)
+$(call soong_config_set,tinycompress,enable_extended_compress_format,true)
+
+AUDIO_HAL_DIR := vendor/qcom/opensource/audio-hal/primary-hal
 
 PRODUCT_PACKAGES += \
     android.hardware.audio@7.0-impl \
@@ -73,13 +89,12 @@ PRODUCT_PACKAGES += \
     libsndcardparser \
     libvolumelistener
 
-AUDIO_HAL_DIR := hardware/qcom-caf/sm8450/audio/primary-hal
-
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.audio.low_latency.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.audio.low_latency.xml \
     frameworks/native/data/etc/android.hardware.audio.pro.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.audio.pro.xml \
     frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
 
+# Place dizi's parrot audio XMLs BEFORE audio_vendor_product.mk so first copy wins.
 PRODUCT_COPY_FILES += \
     $(AUDIO_HAL_DIR)/configs/parrot/microphone_characteristics.xml:$(TARGET_COPY_OUT_VENDOR)/etc/microphone_characteristics.xml \
     $(LOCAL_PATH)/configs/audio/backend_conf.xml:$(TARGET_COPY_OUT_VENDOR)/etc/backend_conf.xml \
@@ -102,14 +117,13 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml
 
+# Open-source QTI audio HAL product definition
+-include $(AUDIO_HAL_DIR)/configs/audio_vendor_product.mk
+
 # Bluetooth
 PRODUCT_PACKAGES += \
     audio.bluetooth.default \
     android.hardware.bluetooth.audio-impl
-
-PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
-    frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml
 
 # Boot control
 PRODUCT_PACKAGES += \
@@ -128,26 +142,18 @@ PRODUCT_COPY_FILES += \
 
 # Device-specific settings
 PRODUCT_PACKAGES += \
-    DSPVolumeSynchronizer
-
-# Device-specific settings
-PRODUCT_PACKAGES += \
     XiaomiParts
 
-# Display
-PRODUCT_PACKAGES += \
-    android.hardware.graphics.mapper@4.0-impl-qti-display \
-    vendor.qti.hardware.display.allocator-service \
-    vendor.qti.hardware.display.composer-service
+# Display (open-source QTI display + lights HALs, without vendor/qcom/common/vendor/display blob overlaps)
+include vendor/qcom/opensource/commonsys-intf/display/config/display-interfaces-product.mk
+include vendor/qcom/opensource/commonsys-intf/display/config/display-product-system.mk
+include vendor/qcom/opensource/commonsys/display/config/display-product-commonsys.mk
+-include hardware/qcom/display/config/display-board.mk
+-include hardware/qcom/display/config/display-product.mk
+-include vendor/qcom/opensource/lights/lights-vendor-product.mk
 
-PRODUCT_COPY_FILES += \
-    hardware/qcom-caf/sm8450/display/config/snapdragon_color_libs_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/snapdragon_color_libs_config.xml
-
-# Dolby
-# Before the inherit: the first PRODUCT_COPY_FILES entry for a destination wins.
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/dolby/vendor.dolbyvision.media.c2@1.0-service.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/vendor.dolbyvision.media.c2@1.0-service.rc
-$(call inherit-product, hardware/dolby/dolby.mk)
+$(call soong_config_set,qtidisplaycommonsys,gralloc_handle_has_no_custom_content_md_reserved_size,true)
+$(call soong_config_set,qtidisplaycommonsys,gralloc_handle_has_no_ubwcp,true)
 
 # DRM
 PRODUCT_PACKAGES += \
@@ -156,14 +162,9 @@ PRODUCT_PACKAGES += \
 # Dynamic partitions
 PRODUCT_USE_DYNAMIC_PARTITIONS := true
 
-
 # Fastbootd
 PRODUCT_PACKAGES += \
     fastbootd
-
-
-# GameBar Performance Overlay
-$(call inherit-product, packages/apps/GameBar/gamebar.mk)
 
 # Graphics
 PRODUCT_COPY_FILES += \
@@ -185,7 +186,6 @@ PRODUCT_PACKAGES += \
     android.hardware.health-service.qti \
     android.hardware.health-service.qti_recovery
 
-
 # Init
 PRODUCT_PACKAGES += \
     charger_fw_fstab.qti \
@@ -205,11 +205,7 @@ PRODUCT_COPY_FILES += \
 $(call soong_config_set_bool,libion,legacy_impl,true)
 
 # IPACM
-PRODUCT_PACKAGES += \
-    ipacm \
-    IPACM_cfg.xml \
-    IPACM_Filter_cfg.xml
-
+$(call inherit-product, vendor/qcom/opensource/data-ipa-cfg-mgr/ipacm_vendor_product.mk)
 
 # Keylayout
 PRODUCT_COPY_FILES += \
@@ -220,18 +216,11 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.keystore.app_attest_key.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.keystore.app_attest_key.xml
 
-# Lineage Health
+# Health (AOSPA ships vendor.lineage.health-service.default under vendor/aospa/interfaces/health)
 PRODUCT_PACKAGES += \
     vendor.lineage.health-service.default
 
 $(call soong_config_set_bool,lineage_health,charging_control_supports_bypass,false)
-
-# Media
-PRODUCT_COPY_FILES += \
-    $(AUDIO_HAL_DIR)/configs/common/codec2/service/1.0/c2audio.vendor.base-arm.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/c2audio.vendor.base-arm.policy \
-    $(AUDIO_HAL_DIR)/configs/common/codec2/service/1.0/c2audio.vendor.base-arm64.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/c2audio.vendor.base-arm64.policy \
-    $(AUDIO_HAL_DIR)/configs/common/codec2/service/1.0/c2audio.vendor.ext-arm.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/c2audio.vendor.ext-arm.policy \
-    $(AUDIO_HAL_DIR)/configs/common/codec2/service/1.0/c2audio.vendor.ext-arm64.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/c2audio.vendor.ext-arm64.policy \
 
 # Memtrack
 PRODUCT_PACKAGES += \
@@ -241,22 +230,14 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.ipsec_tunnels.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.ipsec_tunnels.xml
 
-
 # Overlay
 PRODUCT_PACKAGES += \
     FrameworkOverlayDizi \
-    GameBarOverlayDizi \
     LauncherOverlayDizi \
-    LineageSDKOverlayDizi \
-    LineageSettingsOverlayDizi \
-    LineageSystemUIOverlayDizi \
     SettingsOverlayDizi \
     SettingsProviderOverlayDizi \
     SystemUIOverlayDizi \
     WifiOverlayDizi
-
-PRODUCT_PACKAGES += \
-    NcmTetheringOverlay
 
 # Partitions
 PRODUCT_PACKAGES += \
@@ -269,18 +250,8 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     DiziPen
 
-# Wallpaper & style: drop the incompatible Flex clock plugin
-PRODUCT_PACKAGES += \
-    dizi_no_flex_clock
-
-# Power
-$(call soong_config_set,power_libperfmgr,mode_extension_lib,//$(LOCAL_PATH)/power:libperfmgr-ext-dizi)
-PRODUCT_PACKAGES += \
-    android.hardware.power-service.lineage-libperfmgr \
-    libqti-perfd-client
-
+# Task profiles (AOSPA device/qcom/common only copies task_profiles.json for 5.4)
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/power/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json \
     $(LOCAL_PATH)/configs/task_profiles/task_profiles.json:$(TARGET_COPY_OUT_VENDOR)/etc/task_profiles.json
 
 # Sensors
@@ -302,12 +273,10 @@ PRODUCT_COPY_FILES += \
 PRODUCT_SOONG_NAMESPACES += \
     $(LOCAL_PATH) \
     hardware/google/interfaces \
-    hardware/google/pixel/pixelstats \
-    hardware/google/pixel/power-libperfmgr \
-    hardware/lineage/interfaces/power-libperfmgr \
-    hardware/qcom-caf/common/libqti-perfd-client \
-    hardware/xiaomi
-
+    hardware/qcom/wlan/qcwcn \
+    hardware/xiaomi \
+    vendor/qcom/opensource/data-ipa-cfg-mgr \
+    vendor/qcom/opensource/usb/etc
 
 # Thermal
 PRODUCT_PACKAGES += \
@@ -323,34 +292,11 @@ PRODUCT_PACKAGES += \
     update_engine_sideload \
     update_verifier
 
-# USB
-PRODUCT_PACKAGES += \
-    android.hardware.usb-service.qti \
-    android.hardware.usb.gadget-service.qti
-
-PRODUCT_PACKAGES += \
-    init.qcom.usb.rc \
-    init.qcom.usb.sh \
-    usb_compositions.conf
-
-PRODUCT_SOONG_NAMESPACES += \
-    vendor/qcom/opensource/usb/etc
-
-PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml \
-    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml
-
-# Vendor service manager
-PRODUCT_PACKAGES += \
-    vndservice \
-    vndservicemanager
-
 # Verified boot
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.verified_boot.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.verified_boot.xml
 
-
-# WiFi
+# WiFi (WCN6750 / qca6750 — NOT adrastea)
 PRODUCT_PACKAGES += \
     android.hardware.wifi-service \
     wpa_cli \
@@ -390,16 +336,9 @@ endif
 DIZI_VENDOR ?= dizi
 $(call inherit-product, vendor/xiaomi/$(DIZI_VENDOR)/$(DIZI_VENDOR)-vendor.mk)
 
-
 # Bring-up: trust a bench host's adb key on debuggable builds (DIZI_ADB_KEYS=<adb_keys file, relative to the source root>)
 ifneq ($(TARGET_BUILD_VARIANT),user)
 ifneq ($(DIZI_ADB_KEYS),)
 PRODUCT_ADB_KEYS := $(DIZI_ADB_KEYS)
 endif
-endif
-
-# Bring-up: EvoX init forces ro.debuggable=0 / ro.adb.secure=1 for Play
-# Integrity unless this is set (system/core/init LoadDebugProperties).
-ifdef WITH_ADB_INSECURE
-PRODUCT_SYSTEM_PROPERTIES += persist.sys.evox_debug_enabled=1
 endif

@@ -25,7 +25,7 @@ android_app {
     use_embedded_native_libs: true,
 
     static_libs: [
-        "org.lineageos.settings.resources",
+        "co.aospa.resources",
         "androidx.activity_activity-compose",
         "androidx.compose.animation_animation-core",
         "androidx.compose.foundation_foundation",
