@@ -11,3 +11,6 @@ ro.vold.umsdirtyratio=20
 
 # Device name, as stock
 ro.product.marketname=Redmi Pad Pro
+
+# Media (64-bit-only device)
+ro.mediaserver.64b.enable=true

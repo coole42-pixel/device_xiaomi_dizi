@@ -166,11 +166,17 @@ include vendor/qcom/opensource/commonsys/display/config/display-product-commonsy
 -include hardware/qcom/display/config/display-product.mk
 -include vendor/qcom/opensource/lights/lights-vendor-product.mk
 
-# Preserve dizi's tuned display/SF values in props/vendor.prop without colliding with display-product.mk
+# Preserve dizi's tuned display/SF values in props/vendor.prop without colliding with display-product.mk,
+# and drop legacy phase_offset_ns props incompatible with debug.sf.use_phase_offsets_as_durations=1.
 DIZI_VENDOR_DISPLAY_PROP_KEYS := \
     debug.sf.disable_client_composition_cache \
+    debug.sf.enable_advanced_sf_phase_offset \
     debug.sf.enable_gl_backpressure \
     debug.sf.enable_hwc_vds \
+    debug.sf.high_fps_early_gl_phase_offset_ns \
+    debug.sf.high_fps_early_phase_offset_ns \
+    debug.sf.high_fps_late_app_phase_offset_ns \
+    debug.sf.high_fps_late_sf_phase_offset_ns \
     debug.sf.latch_unsignaled \
     persist.sys.sf.color_mode \
     ro.surface_flinger.game_default_frame_rate_override \

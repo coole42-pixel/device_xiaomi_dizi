@@ -29,6 +29,7 @@ genfscon sysfs /devices/platform/soc/soc:fingerprint_goodix/wakeup u:object_r:sy
 genfscon proc /sys/walt u:object_r:proc_walt:s0
 
 # Battery
+genfscon sysfs /class/qcom-battery/input_suspend u:object_r:vendor_sysfs_battery_supply:s0
 genfscon sysfs /devices/virtual/power_supply/batt_verify u:object_r:vendor_sysfs_battery_supply:s0
 # Prefix match: covers the wakeupN node whatever N the kernel picks.
 genfscon sysfs /devices/virtual/power_supply/batt_verify/wakeup u:object_r:sysfs_wakeup:s0
