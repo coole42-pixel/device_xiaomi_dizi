@@ -10,6 +10,13 @@ TARGET_BOARD_PLATFORM := parrot
 # dizi uses prebuilt GKI + vendor modules from device/xiaomi/dizi-kernel
 TARGET_USES_KERNEL_PLATFORM := false
 
+DIZI_SOURCE_KERNEL ?= true
+ifeq ($(DIZI_SOURCE_KERNEL),true)
+PRODUCT_COPY_FILES += $(LOCAL_PATH)-kernel/Image-source:kernel
+else
+PRODUCT_COPY_FILES += $(LOCAL_PATH)-kernel/Image:kernel
+endif
+
 # Selective QTI common components:
 # -av, bt, usb are safe and avoid overlapping blobs in vendor/xiaomi/dizi.
 # -wlan is intentionally excluded so device/qcom/wlan/parrot/wlan.mk does not pull
@@ -158,6 +165,24 @@ include vendor/qcom/opensource/commonsys/display/config/display-product-commonsy
 -include hardware/qcom/display/config/display-board.mk
 -include hardware/qcom/display/config/display-product.mk
 -include vendor/qcom/opensource/lights/lights-vendor-product.mk
+
+# Preserve dizi's tuned display/SF values in props/vendor.prop without colliding with display-product.mk
+DIZI_VENDOR_DISPLAY_PROP_KEYS := \
+    debug.sf.disable_client_composition_cache \
+    debug.sf.enable_gl_backpressure \
+    debug.sf.enable_hwc_vds \
+    debug.sf.latch_unsignaled \
+    persist.sys.sf.color_mode \
+    ro.surface_flinger.game_default_frame_rate_override \
+    ro.surface_flinger.supports_background_blur \
+    ro.surface_flinger.wcg_composition_dataspace \
+    vendor.display.disable_3d_adaptive_tm \
+    vendor.display.disable_hw_recovery_dump \
+    vendor.display.enable_dpps_dynamic_fps \
+    vendor.display.vds_allow_hwc
+
+PRODUCT_PROPERTY_OVERRIDES := $(filter-out $(addsuffix =%,$(DIZI_VENDOR_DISPLAY_PROP_KEYS)),$(PRODUCT_PROPERTY_OVERRIDES))
+PRODUCT_DEFAULT_PROPERTY_OVERRIDES := $(filter-out $(addsuffix =%,$(DIZI_VENDOR_DISPLAY_PROP_KEYS)),$(PRODUCT_DEFAULT_PROPERTY_OVERRIDES))
 
 $(call soong_config_set,qtidisplaycommonsys,gralloc_handle_has_no_custom_content_md_reserved_size,true)
 $(call soong_config_set,qtidisplaycommonsys,gralloc_handle_has_no_ubwcp,true)

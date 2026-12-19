@@ -175,12 +175,44 @@ TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/rootdir/etc/fstab.qcom
 TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
 TARGET_USERIMAGES_USE_F2FS := true
 
-# Sepolicy (device/qcom/sepolicy_vndr/SEPolicy.mk is included automatically by BoardConfigAOSPA.mk)
+SOONG_CONFIG_NAMESPACES += ufsbsg
+SOONG_CONFIG_ufsbsg += ufsframework
+SOONG_CONFIG_ufsbsg_ufsframework := bsg
+
+# Prebuilt netmgrd/adpl/qti/libnetmgr_rmnet_ext require legacy rmnetctl symbols (-DUSE_OLD_RMNET_DATA)
+SOONG_CONFIG_NAMESPACES += rmnetctl
+SOONG_CONFIG_rmnetctl += old_rmnet_data
+SOONG_CONFIG_rmnetctl_old_rmnet_data := true
+
+# Sepolicy
+# Exclude BoardConfigQcom.mk's double inclusion because device/qcom/common/sepolicy/*/parrot
+# contains an older duplicate copy of device/qcom/sepolicy_vndr/*/parrot (9 duplicate types).
+# Include sepolicy_vndr (the superset) plus only the non-parrot common dirs from common/sepolicy.
+TARGET_EXCLUDE_QCOM_SEPOLICY := true
+include device/qcom/sepolicy_vndr/SEPolicy.mk
 include vendor/aospa/sepolicy/libion/sepolicy.mk
 
-BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
-SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/private
+BOARD_VENDOR_SEPOLICY_DIRS += \
+    device/qcom/common/sepolicy/generic/vendor/common \
+    device/qcom/common/sepolicy/qva/vendor/common \
+    $(DEVICE_PATH)/sepolicy/vendor
+
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += \
+    device/qcom/common/sepolicy/common/private \
+    device/qcom/common/sepolicy/generic/private \
+    $(DEVICE_PATH)/sepolicy/private
+
 SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/public
+
+ifneq (,$(filter userdebug eng, $(TARGET_BUILD_VARIANT)))
+    SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS += device/qcom/common/sepolicy/qva/vendor/test
+endif
+
+ifneq ($(AOSPA_BUILD),)
+    SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += \
+        device/qcom/common/sepolicy/aospa/private \
+        device/qcom/common/sepolicy/pixel/private
+endif
 
 # SurfaceFlinger
 TARGET_USE_AOSP_SURFACEFLINGER := true
