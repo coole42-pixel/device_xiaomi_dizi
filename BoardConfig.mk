@@ -67,8 +67,10 @@ DEVICE_MANIFEST_FILE += \
     vendor/qcom/opensource/audio-hal/primary-hal/configs/common/manifest_non_qmaa.xml \
     vendor/qcom/opensource/audio-hal/primary-hal/configs/common/manifest_non_qmaa_extn.xml
 
-# Kernel (prebuilt stock GKI and vendor modules from OS3.0.303.0.WNSEUXM)
+# Kernel (Linux 6.6.57 monolithic Image + dizi.dtb; keep stock dizi dtbo.img and dummy vendor_dlkm/*.ko)
 KERNEL_PATH := $(DEVICE_PATH)-kernel
+KERNEL_66_PATH := $(DEVICE_PATH)-kernel-6.6
+TARGET_KERNEL_VERSION := 5.10
 
 BOARD_KERNEL_BASE := 0x00000000
 BOARD_KERNEL_PAGESIZE := 4096
@@ -79,15 +81,9 @@ BOARD_RAMDISK_USE_LZ4 := true
 TARGET_BOARD_KERNEL_HEADERS := $(DEVICE_PATH)/kernel-headers
 TARGET_HAS_GENERIC_KERNEL_HEADERS := true
 
-# The source-built GKI Image (dizi-kernel README) is the default since b39; it boots the same
-# stock dtb, dtbo and modules. DIZI_SOURCE_KERNEL=false selects the stock Image.
-DIZI_SOURCE_KERNEL ?= true
-ifeq ($(DIZI_SOURCE_KERNEL),true)
-TARGET_PREBUILT_KERNEL := $(KERNEL_PATH)/Image-source
-else
-TARGET_PREBUILT_KERNEL := $(KERNEL_PATH)/Image
-endif
-BOARD_PREBUILT_DTBIMAGE_DIR := $(KERNEL_PATH)/dtb
+# Linux 6.6.57 monolithic kernel + dizi.dtb (8 Parrot/ParrotP MSM IDs); keep stock dizi dtbo.img
+TARGET_PREBUILT_KERNEL := $(KERNEL_66_PATH)/Image
+BOARD_PREBUILT_DTBIMAGE_DIR := $(KERNEL_66_PATH)/dtb
 BOARD_PREBUILT_DTBOIMAGE := $(KERNEL_PATH)/dtbo.img
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
 
@@ -102,7 +98,8 @@ BOARD_KERNEL_CMDLINE := \
     bootinfo.fingerprint=$(AOSPA_VERSION) \
     mtdoops.fingerprint=$(AOSPA_VERSION) \
     swinfo.fingerprint=$(AOSPA_VERSION) \
-    androidboot.init_fatal_reboot_target=recovery
+    androidboot.init_fatal_reboot_target=recovery \
+    module.ignore_loads=1
 
 BOARD_BOOTCONFIG := \
     androidboot.hardware=qcom \
@@ -115,11 +112,14 @@ ifeq ($(DIZI_SELINUX_PERMISSIVE)-$(filter user,$(TARGET_BUILD_VARIANT)),true-)
 BOARD_BOOTCONFIG += androidboot.selinux=permissive
 endif
 
-# Kernel modules
-BOARD_VENDOR_RAMDISK_KERNEL_MODULES := $(wildcard $(KERNEL_PATH)/modules/vendor_ramdisk/*.ko)
-BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD := $(strip $(shell cat $(KERNEL_PATH)/modules/vendor_ramdisk/modules.load))
-BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD := $(strip $(shell cat $(KERNEL_PATH)/modules/vendor_ramdisk/modules.load.recovery))
-BOARD_VENDOR_RAMDISK_KERNEL_MODULES_BLOCKLIST_FILE := $(KERNEL_PATH)/modules/vendor_ramdisk/modules.blocklist
+# Kernel modules: Linux 6.6 is monolithic (all drivers built-in), so vendor_ramdisk
+# carries no .ko files. Keep stock 5.10 vendor_dlkm modules purely as dummy triggers
+# for vendor init; module.ignore_loads=1 makes modprobe succeed as a no-op (and starts
+# built-in qcacld Wi-Fi when qca_cld3_qca6750.ko is skipped).
+BOARD_VENDOR_RAMDISK_KERNEL_MODULES :=
+BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD :=
+BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD :=
+BOARD_VENDOR_RAMDISK_KERNEL_MODULES_BLOCKLIST_FILE :=
 DIZI_EXCLUDED_DLKM_MODULES := \
     millet_binder.ko \
     millet_core.ko \
@@ -130,16 +130,6 @@ DIZI_EXCLUDED_DLKM_MODULES := \
 BOARD_VENDOR_KERNEL_MODULES := $(filter-out $(addprefix %/,$(DIZI_EXCLUDED_DLKM_MODULES)),$(wildcard $(KERNEL_PATH)/modules/vendor_dlkm/*.ko))
 BOARD_VENDOR_KERNEL_MODULES_LOAD := $(filter-out $(DIZI_EXCLUDED_DLKM_MODULES),$(strip $(shell cat $(KERNEL_PATH)/modules/vendor_dlkm/modules.load)))
 BOARD_VENDOR_KERNEL_MODULES_BLOCKLIST_FILE := $(KERNEL_PATH)/modules/vendor_dlkm/modules.blocklist
-
-# Source-built display driver (dizi-kernel modules-source/) instead of the stock msm_drm.ko,
-# in both lists. splashfix (default since b39) reprograms the timing the bootloader leaves at
-# 60 Hz (patches/0002). DIZI_SOURCE_DISPLAY=baseline for the plain source build, empty for stock.
-DIZI_SOURCE_DISPLAY ?= splashfix
-ifneq ($(DIZI_SOURCE_DISPLAY),)
-DIZI_MSM_DRM := $(KERNEL_PATH)/modules-source/$(DIZI_SOURCE_DISPLAY)/msm_drm.ko
-BOARD_VENDOR_RAMDISK_KERNEL_MODULES := $(filter-out %/msm_drm.ko,$(BOARD_VENDOR_RAMDISK_KERNEL_MODULES)) $(DIZI_MSM_DRM)
-BOARD_VENDOR_KERNEL_MODULES := $(filter-out %/msm_drm.ko,$(BOARD_VENDOR_KERNEL_MODULES)) $(DIZI_MSM_DRM)
-endif
 
 # Partitions
 BOARD_BOOTIMAGE_PARTITION_SIZE := 134217728

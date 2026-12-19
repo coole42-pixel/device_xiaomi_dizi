@@ -365,8 +365,11 @@ service qcomsysd /system/vendor/bin/qcom-system-daemon
     group root diag oem_2901
     disabled
 
-on property:persist.vendor.qcomsysd.enabled=1
-    enable qcomsysd
+# Linux 6.6 has no /dev/diag*, so qcomsysd exits immediately with
+# "Diag_LSM_Init failed : 0" and restarts every 5 s. Keep it disabled even on
+# dirty flashes where persistent_properties may still hold enabled=1.
+# on property:persist.vendor.qcomsysd.enabled=1
+#     enable qcomsysd
 
 on property:persist.vendor.qcomsysd.enabled=0
     stop qcomsysd

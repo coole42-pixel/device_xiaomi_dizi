@@ -1,2 +1,2 @@
 type vendor_hal_qesdhal_hwservice, hwservice_manager_type;
-allow vendor_hal_qesdhal_default vendor_hal_qesdhal_hwservice:hwservice_manager find;
+add_hwservice(vendor_hal_qesdhal_default, vendor_hal_qesdhal_hwservice)

@@ -1,0 +1,2 @@
+# Allow system_server to read WFD sys prop on user builds
+get_prop(system_server, vendor_wfd_sys_prop)

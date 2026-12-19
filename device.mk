@@ -7,15 +7,11 @@
 
 # Platform (must be set before aospa-target.mk -> device/qcom/common/common.mk)
 TARGET_BOARD_PLATFORM := parrot
-# dizi uses prebuilt GKI + vendor modules from device/xiaomi/dizi-kernel
+# dizi uses monolithic Linux 6.6.57 kernel from device/xiaomi/dizi-kernel-6.6
 TARGET_USES_KERNEL_PLATFORM := false
-
-DIZI_SOURCE_KERNEL ?= true
-ifeq ($(DIZI_SOURCE_KERNEL),true)
-PRODUCT_COPY_FILES += $(LOCAL_PATH)-kernel/Image-source:kernel
-else
-PRODUCT_COPY_FILES += $(LOCAL_PATH)-kernel/Image:kernel
-endif
+PRODUCT_COPY_FILES += $(LOCAL_PATH)-kernel-6.6/Image:kernel
+# Linux 6.6 is newer than the API 31 shipping kernel FCM entries (5.10, 5.15, 6.1).
+PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 
 # Selective QTI common components:
 # -av, bt, perf, usb are safe and avoid overlapping blobs in vendor/xiaomi/dizi.
@@ -29,6 +25,12 @@ TARGET_COMMON_QTI_COMPONENTS := \
     bt \
     perf \
     usb
+
+# Linux 6.6 QTI Perf HAL overrides (placed before aospa-target.mk -> qti-perf.mk so first copy wins)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/perf/perfconfigstore.xml:$(TARGET_COPY_OUT_VENDOR)/etc/perf/perfconfigstore.xml \
+    $(LOCAL_PATH)/configs/perf/targetresourceconfigs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/perf/targetresourceconfigs.xml \
+    $(LOCAL_PATH)/configs/perf/targetsysnodesconfigs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/perf/targetsysnodesconfigs.xml
 
 # Enable virtual A/B OTA
 $(call inherit-product, $(SRC_TARGET_DIR)/product/virtual_ab_ota/launch_with_vendor_ramdisk.mk)
@@ -184,6 +186,10 @@ include vendor/qcom/opensource/commonsys-intf/display/config/display-product-sys
 include vendor/qcom/opensource/commonsys/display/config/display-product-commonsys.mk
 -include hardware/qcom/display/config/display-board.mk
 -include hardware/qcom/display/config/display-product.mk
+# Do not ship CAF's init.qti.display_boot.{sh,rc}: it runs at post-fs-data for parrot
+# (soc_id 638) and clobbers props/vendor.prop (re-enabling enable_rotator_ui=1 and
+# enable_spec_fence=1, matching ruan-6.6 which omits display_boot).
+PRODUCT_PACKAGES := $(filter-out init.qti.display_boot.sh init.qti.display_boot.rc,$(PRODUCT_PACKAGES))
 -include vendor/qcom/opensource/lights/lights-vendor-product.mk
 
 # Preserve dizi's tuned display/SF values in props/vendor.prop without colliding with display-product.mk,
@@ -204,7 +210,10 @@ DIZI_VENDOR_DISPLAY_PROP_KEYS := \
     ro.surface_flinger.wcg_composition_dataspace \
     vendor.display.disable_3d_adaptive_tm \
     vendor.display.disable_hw_recovery_dump \
+    vendor.display.enable_display_extensions \
     vendor.display.enable_dpps_dynamic_fps \
+    vendor.display.enable_early_wakeup \
+    vendor.display.use_smooth_motion \
     vendor.display.vds_allow_hwc
 
 PRODUCT_PROPERTY_OVERRIDES := $(filter-out $(addsuffix =%,$(DIZI_VENDOR_DISPLAY_PROP_KEYS)),$(PRODUCT_PROPERTY_OVERRIDES))
