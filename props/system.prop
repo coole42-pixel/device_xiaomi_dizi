@@ -12,5 +12,8 @@ ro.vold.umsdirtyratio=20
 # Device name, as stock
 ro.product.marketname=Redmi Pad Pro
 
+# Camera (matches stock; vendor_persist_camera_prop is system_restricted_prop)
+persist.vendor.camera.privapp.list=org.codeaurora.snapcam
+
 # Media (64-bit-only device)
 ro.mediaserver.64b.enable=true

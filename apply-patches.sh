@@ -127,6 +127,51 @@ else
     echo "WARN: ${VENDOR_BP} not found, skipping namespace fix" >&2
 fi
 
+# Strip leftover Dolby C2/DMS vendor entries since hardware/dolby is omitted on calcite.
+# Leaving IComponentStore/default1 declared blocks mediaserver's codec list, cameraserver's
+# HEIC init, and system_server's BiometricService (66s watchdog ANR).
+VENDOR_DIR="${TOP}/vendor/xiaomi/dizi"
+if [ -d "${VENDOR_DIR}" ]; then
+    python3 - "${VENDOR_DIR}" <<'PY'
+import os, re, sys
+
+vdir = sys.argv[1]
+
+def patch_file(rel, transform):
+    path = os.path.join(vdir, rel)
+    if not os.path.isfile(path):
+        print(f"WARN: missing {rel}", file=sys.stderr)
+        return
+    with open(path, "r", encoding="utf-8") as f:
+        orig = f.read()
+    new = transform(orig)
+    if new != orig:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(new)
+        print(f"APPLY: stripped Dolby entry from vendor/xiaomi/dizi/{rel}")
+    else:
+        print(f"SKIP (already patched): vendor/xiaomi/dizi/{rel}")
+
+patch_file(
+    "proprietary/vendor/etc/vintf/manifest/c2_manifest_vendor_parrot.xml",
+    lambda s: re.sub(r'[ \t]*<fqname>@1\.0::IComponentStore/default1</fqname>.*\r?\n', '', s),
+)
+patch_file(
+    "proprietary/vendor/etc/media_codecs_parrot_v0.xml",
+    lambda s: re.sub(r'[ \t]*<Include href="media_codecs_dolby_audio\.xml" />\r?\n', '', s),
+)
+patch_file(
+    "dizi-vendor.mk",
+    lambda s: re.sub(
+        r'^.*(?:vendor\.dolby\.hardware\.dms@2\.0-service\.rc|vendor\.dolby\.media\.c2@1\.0-service\.rc|media_codecs_dolby_audio\.xml|vendor\.dolby\.hardware\.dms\.xml).*\r?\n',
+        '',
+        s,
+        flags=re.M,
+    ),
+)
+PY
+fi
+
 # Expose QTI kernel_headers and AudioReach/vendor compatibility modules in the root Soong
 # namespace (via device/xiaomi/dizi-kernel/Android.bp, matching AOSPA's marble-kernel pattern)
 # so root-namespace HALs (display, thermal-hal, data-ipa-cfg-mgr, libvmmem, recovery-ext,
