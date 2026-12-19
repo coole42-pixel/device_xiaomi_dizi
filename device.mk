@@ -7,6 +7,8 @@
 
 # Platform (must be set before aospa-target.mk -> device/qcom/common/common.mk)
 TARGET_BOARD_PLATFORM := parrot
+# dizi uses prebuilt GKI + vendor modules from device/xiaomi/dizi-kernel
+TARGET_USES_KERNEL_PLATFORM := false
 
 # Selective QTI common components:
 # -av, bt, usb are safe and avoid overlapping blobs in vendor/xiaomi/dizi.
@@ -55,6 +57,7 @@ BOARD_SHIPPING_API_LEVEL := 31
 PRODUCT_SHIPPING_API_LEVEL := $(BOARD_SHIPPING_API_LEVEL)
 
 # Audio
+$(call soong_config_set_bool,android_hardware_audio,run_64bit,true)
 $(call soong_config_set_bool,android_hardware_audio,skip_speaker_layout_channel_mask_field,true)
 $(call soong_config_set,tinycompress,enable_extended_compress_format,true)
 
@@ -117,8 +120,12 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml
 
-# Open-source QTI audio HAL product definition
--include $(AUDIO_HAL_DIR)/configs/audio_vendor_product.mk
+# Media (c2audio seccomp policies from LineageOS audio-ar)
+PRODUCT_COPY_FILES += \
+    $(AUDIO_HAL_DIR)/configs/common/codec2/service/1.0/c2audio.vendor.base-arm.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/c2audio.vendor.base-arm.policy \
+    $(AUDIO_HAL_DIR)/configs/common/codec2/service/1.0/c2audio.vendor.base-arm64.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/c2audio.vendor.base-arm64.policy \
+    $(AUDIO_HAL_DIR)/configs/common/codec2/service/1.0/c2audio.vendor.ext-arm.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/c2audio.vendor.ext-arm.policy \
+    $(AUDIO_HAL_DIR)/configs/common/codec2/service/1.0/c2audio.vendor.ext-arm64.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/c2audio.vendor.ext-arm64.policy
 
 # Bluetooth
 PRODUCT_PACKAGES += \
