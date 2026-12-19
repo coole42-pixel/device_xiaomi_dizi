@@ -17,7 +17,8 @@
     <application
         android:label="@string/app_name"
         android:persistent="true"
-        android:directBootAware="true">
+        android:directBootAware="true"
+        android:defaultToDeviceProtectedStorage="true">
 
         <receiver
             android:name=".BootCompletedReceiver"

@@ -21,3 +21,6 @@ dontaudit vendor_wcnss_service init:unix_stream_socket connectto;
 dontaudit vendor_wcnss_service property_socket:sock_file write;
 # modprobe probes CAP_SYS_ADMIN under enforcing; all 373 modules still load (b24).
 dontaudit vendor_modprobe self:capability sys_admin;
+# BoostFramework in QPerformance probes vendor_hal_perf2_service from app processes
+# (device_as_webcam, mediaprovider_app, isolated_app) that are not perf clients.
+dontaudit appdomain vendor_hal_perf2_service:service_manager find;

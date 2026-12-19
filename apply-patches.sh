@@ -15,7 +15,8 @@
 #      drop duplicate HIDL libs (bluetooth_audio@1.0, fm@1.0), and drop msm_irqbalance (provided by QTI perf).
 #   4. vendor/xiaomi/dizi/:
 #      Strip leftover Dolby C2/DMS entries, colliding perf/qspm entries (msm_irqbalance.conf, qspm.policy,
-#      vendor.qti.qspmhal@1.0-service[.rc]), and com.android.providers.telephony from telephony_packages.xml.
+#      vendor.qti.qspmhal@1.0-service[.rc]), redundant tracefs mount in init.qti.kernel.rc, and
+#      com.android.providers.telephony from telephony_packages.xml.
 #   5. device/xiaomi/dizi-kernel/Android.bp:
 #      Expose root-namespace QTI kernel_headers and AudioReach/vendor compatibility targets.
 #   6. packages/apps/Launcher3/res/xml/device_profiles.xml:
@@ -225,6 +226,15 @@ patch_file(
         r'[ \t]*<packageinfo name="com\.android\.providers\.telephony" path="/system/priv-app/TelephonyProvider" />\r?\n',
         '',
         s,
+    ),
+)
+patch_file(
+    "proprietary/vendor/etc/init/hw/init.qti.kernel.rc",
+    lambda s: re.sub(
+        r'^[ \t]*mount tracefs tracefs /sys/kernel/tracing\r?\n',
+        '',
+        s,
+        flags=re.M,
     ),
 )
 PY
