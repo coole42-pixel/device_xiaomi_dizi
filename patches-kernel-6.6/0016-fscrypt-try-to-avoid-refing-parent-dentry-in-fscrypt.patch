@@ -1,0 +1,67 @@
+From 62de6771ab3ff6b184bdb8828c59772939c6302c Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 05:56:40 +0000
+Subject: [PATCH 16/23] fscrypt: try to avoid refing parent dentry in
+ fscrypt_file_open
+
+Backport of Linux 6.10 commit 7f016edaa0f385da0c37eee1ebb64c7f6929c533
+Link: https://lore.kernel.org/r/20240508081400.422212-1-mjguzik@gmail.com
+---
+ fs/crypto/hooks.c | 32 ++++++++++++++++++++++++++------
+ 1 file changed, 26 insertions(+), 6 deletions(-)
+
+diff --git a/fs/crypto/hooks.c b/fs/crypto/hooks.c
+index 52504dd47..13f62aabf 100644
+--- a/fs/crypto/hooks.c
++++ b/fs/crypto/hooks.c
+@@ -30,21 +30,41 @@
+ int fscrypt_file_open(struct inode *inode, struct file *filp)
+ {
+ 	int err;
+-	struct dentry *dir;
++	struct dentry *dentry, *dentry_parent;
++	struct inode *inode_parent;
+ 
+ 	err = fscrypt_require_key(inode);
+ 	if (err)
+ 		return err;
+ 
+-	dir = dget_parent(file_dentry(filp));
+-	if (IS_ENCRYPTED(d_inode(dir)) &&
+-	    !fscrypt_has_permitted_context(d_inode(dir), inode)) {
++	dentry = file_dentry(filp);
++
++	/*
++	 * Getting a reference to the parent dentry is needed for the actual
++	 * encryption policy comparison, but it's expensive on multi-core
++	 * systems.  Since this function runs on unencrypted files too, start
++	 * with a lightweight RCU-mode check for the parent directory being
++	 * unencrypted (in which case it's fine for the child to be either
++	 * unencrypted, or encrypted with any policy).  Only continue on to the
++	 * full policy check if the parent directory is actually encrypted.
++	 */
++	rcu_read_lock();
++	dentry_parent = READ_ONCE(dentry->d_parent);
++	inode_parent = d_inode_rcu(dentry_parent);
++	if (inode_parent != NULL && !IS_ENCRYPTED(inode_parent)) {
++		rcu_read_unlock();
++		return 0;
++	}
++	rcu_read_unlock();
++
++	dentry_parent = dget_parent(dentry);
++	if (!fscrypt_has_permitted_context(d_inode(dentry_parent), inode)) {
+ 		fscrypt_warn(inode,
+ 			     "Inconsistent encryption context (parent directory: %lu)",
+-			     d_inode(dir)->i_ino);
++			     d_inode(dentry_parent)->i_ino);
+ 		err = -EPERM;
+ 	}
+-	dput(dir);
++	dput(dentry_parent);
+ 	return err;
+ }
+ EXPORT_SYMBOL_GPL(fscrypt_file_open);
+-- 
+2.43.0
+

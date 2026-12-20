@@ -20,6 +20,9 @@ on property:persist.vendor.dizi.touch_max_poll=0
 on property:sys.boot_completed=1
     write /sys/devices/virtual/thermal/thermal_message/sconfig 20
 
+    # Enable 64 KB mTHP in madvise mode (safe default with ARM64 contpte)
+    write /sys/kernel/mm/transparent_hugepage/hugepages-64kB/enabled madvise
+
     # Enable PowerHAL hint processing
     setprop vendor.powerhal.init 1
 
@@ -37,15 +40,15 @@ on property:vendor.post_boot.parsed=1
     write /sys/devices/system/cpu/cpufreq/policy4/walt/boost 0
     write /sys/devices/system/cpu/cpufreq/policy0/walt/rtg_boost_freq 806400
 
-    # UFS I/O tuning: none scheduler, 128 KB readahead, disable iostats overhead
-    write /sys/block/sda/queue/scheduler none
-    write /sys/block/sdb/queue/scheduler none
-    write /sys/block/sdc/queue/scheduler none
-    write /sys/block/sdd/queue/scheduler none
-    write /sys/block/sde/queue/scheduler none
-    write /sys/block/sdf/queue/scheduler none
-    write /sys/block/sdg/queue/scheduler none
-    write /sys/block/sdh/queue/scheduler none
+    # UFS I/O tuning: ADIOS scheduler, 128 KB readahead, disable iostats overhead
+    write /sys/block/sda/queue/scheduler adios
+    write /sys/block/sdb/queue/scheduler adios
+    write /sys/block/sdc/queue/scheduler adios
+    write /sys/block/sdd/queue/scheduler adios
+    write /sys/block/sde/queue/scheduler adios
+    write /sys/block/sdf/queue/scheduler adios
+    write /sys/block/sdg/queue/scheduler adios
+    write /sys/block/sdh/queue/scheduler adios
     write /sys/block/sda/queue/read_ahead_kb 128
     write /sys/block/sdb/queue/read_ahead_kb 128
     write /sys/block/sdc/queue/read_ahead_kb 128

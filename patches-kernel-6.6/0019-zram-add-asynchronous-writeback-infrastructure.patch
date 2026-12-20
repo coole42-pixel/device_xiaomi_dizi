@@ -1,0 +1,708 @@
+From 63584f82317f949a9c6327714d3b0a52f9869193 Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 06:06:23 +0000
+Subject: [PATCH 19/23] zram: add asynchronous writeback infrastructure
+
+Adapted from Richard Chang's v2 series:
+- [PATCH v2 1/3] <20250731064949.1690732-2-richardycc@google.com>
+- [PATCH v2 2/3] <20250731064949.1690732-3-richardycc@google.com>
+- [PATCH v2 3/3] <20250731064949.1690732-4-richardycc@google.com>
+
+Adaptations for Linux 6.6.57:
+- Use existing ZRAM_UNDER_WB + ZRAM_IDLE slot protocol under init_lock read sem
+  (6.6.57 lacks zram_pp_ctl/zram_pp_slot)
+- Cap max in-flight async bios at ZRAM_WB_MAX_IN_FLIGHT (64 = 256 KB bounce)
+- Reserve/refund bd_wb_limit atomically before submit so wear cap is exact
+- Wait on non-freezable wait_event() with || kthread_should_stop() to avoid
+  suspend-freezer deadlocks during writeback_store()
+- Use static inline stubs when !CONFIG_ZRAM_WRITEBACK
+---
+ drivers/block/zram/Makefile   |   1 +
+ drivers/block/zram/zram_drv.c | 170 ++++++++++------------
+ drivers/block/zram/zram_drv.h |   9 ++
+ drivers/block/zram/zram_wb.c  | 267 ++++++++++++++++++++++++++++++++++
+ drivers/block/zram/zram_wb.h  |  55 +++++++
+ 5 files changed, 406 insertions(+), 96 deletions(-)
+ create mode 100644 drivers/block/zram/zram_wb.c
+ create mode 100644 drivers/block/zram/zram_wb.h
+
+diff --git a/drivers/block/zram/Makefile b/drivers/block/zram/Makefile
+index adbb9a763..93c64493f 100644
+--- a/drivers/block/zram/Makefile
++++ b/drivers/block/zram/Makefile
+@@ -1,4 +1,5 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ zram-y	+=	zcomp.o zram_drv.o
++zram-$(CONFIG_ZRAM_WRITEBACK)	+= zram_wb.o
+ 
+ obj-$(CONFIG_ZRAM)	+=	zram.o
+diff --git a/drivers/block/zram/zram_drv.c b/drivers/block/zram/zram_drv.c
+index 41c1e7f38..5d4f8dad5 100644
+--- a/drivers/block/zram/zram_drv.c
++++ b/drivers/block/zram/zram_drv.c
+@@ -35,6 +35,7 @@
+ #include <linux/part_stat.h>
+ 
+ #include "zram_drv.h"
++#include "zram_wb.h"
+ 
+ static DEFINE_IDR(zram_index_idr);
+ /* idr index must be protected */
+@@ -53,7 +54,6 @@ static size_t huge_class_size;
+ 
+ static const struct block_device_operations zram_devops;
+ 
+-static void zram_free_page(struct zram *zram, size_t index);
+ static int zram_read_page(struct zram *zram, struct page *page, u32 index,
+ 			  struct bio *parent);
+ 
+@@ -62,12 +62,12 @@ static int zram_slot_trylock(struct zram *zram, u32 index)
+ 	return bit_spin_trylock(ZRAM_LOCK, &zram->table[index].flags);
+ }
+ 
+-static void zram_slot_lock(struct zram *zram, u32 index)
++void zram_slot_lock(struct zram *zram, u32 index)
+ {
+ 	bit_spin_lock(ZRAM_LOCK, &zram->table[index].flags);
+ }
+ 
+-static void zram_slot_unlock(struct zram *zram, u32 index)
++void zram_slot_unlock(struct zram *zram, u32 index)
+ {
+ 	bit_spin_unlock(ZRAM_LOCK, &zram->table[index].flags);
+ }
+@@ -93,25 +93,25 @@ static void zram_set_handle(struct zram *zram, u32 index, unsigned long handle)
+ }
+ 
+ /* flag operations require table entry bit_spin_lock() being held */
+-static bool zram_test_flag(struct zram *zram, u32 index,
++bool zram_test_flag(struct zram *zram, u32 index,
+ 			enum zram_pageflags flag)
+ {
+ 	return zram->table[index].flags & BIT(flag);
+ }
+ 
+-static void zram_set_flag(struct zram *zram, u32 index,
++void zram_set_flag(struct zram *zram, u32 index,
+ 			enum zram_pageflags flag)
+ {
+ 	zram->table[index].flags |= BIT(flag);
+ }
+ 
+-static void zram_clear_flag(struct zram *zram, u32 index,
++void zram_clear_flag(struct zram *zram, u32 index,
+ 			enum zram_pageflags flag)
+ {
+ 	zram->table[index].flags &= ~BIT(flag);
+ }
+ 
+-static inline void zram_set_element(struct zram *zram, u32 index,
++void zram_set_element(struct zram *zram, u32 index,
+ 			unsigned long element)
+ {
+ 	zram->table[index].element = element;
+@@ -135,7 +135,7 @@ static void zram_set_obj_size(struct zram *zram,
+ 	zram->table[index].flags = (flags << ZRAM_FLAG_SHIFT) | size;
+ }
+ 
+-static inline bool zram_allocated(struct zram *zram, u32 index)
++bool zram_allocated(struct zram *zram, u32 index)
+ {
+ 	return zram_get_obj_size(zram, index) ||
+ 			zram_test_flag(zram, index, ZRAM_SAME) ||
+@@ -579,31 +579,6 @@ static ssize_t backing_dev_store(struct device *dev,
+ 	return err;
+ }
+ 
+-static unsigned long alloc_block_bdev(struct zram *zram)
+-{
+-	unsigned long blk_idx = 1;
+-retry:
+-	/* skip 0 bit to confuse zram.handle = 0 */
+-	blk_idx = find_next_zero_bit(zram->bitmap, zram->nr_pages, blk_idx);
+-	if (blk_idx == zram->nr_pages)
+-		return 0;
+-
+-	if (test_and_set_bit(blk_idx, zram->bitmap))
+-		goto retry;
+-
+-	atomic64_inc(&zram->stats.bd_count);
+-	return blk_idx;
+-}
+-
+-static void free_block_bdev(struct zram *zram, unsigned long blk_idx)
+-{
+-	int was_set;
+-
+-	was_set = test_and_clear_bit(blk_idx, zram->bitmap);
+-	WARN_ON_ONCE(!was_set);
+-	atomic64_dec(&zram->stats.bd_count);
+-}
+-
+ static void read_from_bdev_async(struct zram *zram, struct page *page,
+ 			unsigned long entry, struct bio *parent)
+ {
+@@ -629,11 +604,9 @@ static ssize_t writeback_store(struct device *dev,
+ 	struct zram *zram = dev_to_zram(dev);
+ 	unsigned long nr_pages = zram->disksize >> PAGE_SHIFT;
+ 	unsigned long index = 0;
+-	struct bio bio;
+-	struct bio_vec bio_vec;
+-	struct page *page;
++	struct zram_wb_ctx wb_ctx;
+ 	ssize_t ret = len;
+-	int mode, err;
++	int mode;
+ 	unsigned long blk_idx = 0;
+ 
+ 	if (sysfs_streq(buf, "idle"))
+@@ -667,15 +640,18 @@ static ssize_t writeback_store(struct device *dev,
+ 		goto release_init_lock;
+ 	}
+ 
+-	page = alloc_page(GFP_KERNEL);
+-	if (!page) {
+-		ret = -ENOMEM;
+-		goto release_init_lock;
+-	}
++	init_completion(&wb_ctx.all_done);
++	atomic_set(&wb_ctx.in_flight, 1); /* sentinel dropped after loop */
++	atomic_set(&wb_ctx.last_err, 0);
++	sema_init(&wb_ctx.inflight_sem, ZRAM_WB_MAX_IN_FLIGHT);
+ 
+ 	for (; nr_pages != 0; index++, nr_pages--) {
++		struct zram_wb_request *req;
++		bool reserved_limit = false;
++
+ 		spin_lock(&zram->wb_limit_lock);
+-		if (zram->wb_limit_enable && !zram->bd_wb_limit) {
++		if (zram->wb_limit_enable &&
++		    zram->bd_wb_limit < (1UL << (PAGE_SHIFT - 12))) {
+ 			spin_unlock(&zram->wb_limit_lock);
+ 			ret = -EIO;
+ 			break;
+@@ -709,6 +685,19 @@ static ssize_t writeback_store(struct device *dev,
+ 		    !zram_test_flag(zram, index, ZRAM_INCOMPRESSIBLE))
+ 			goto next;
+ 
++		spin_lock(&zram->wb_limit_lock);
++		if (zram->wb_limit_enable) {
++			if (zram->bd_wb_limit < (1UL << (PAGE_SHIFT - 12))) {
++				spin_unlock(&zram->wb_limit_lock);
++				zram_slot_unlock(zram, index);
++				ret = -EIO;
++				break;
++			}
++			zram->bd_wb_limit -= 1UL << (PAGE_SHIFT - 12);
++			reserved_limit = true;
++		}
++		spin_unlock(&zram->wb_limit_lock);
++
+ 		/*
+ 		 * Clearing ZRAM_UNDER_WB is duty of caller.
+ 		 * IOW, zram_free_page never clear it.
+@@ -717,76 +706,62 @@ static ssize_t writeback_store(struct device *dev,
+ 		/* Need for hugepage writeback racing */
+ 		zram_set_flag(zram, index, ZRAM_IDLE);
+ 		zram_slot_unlock(zram, index);
+-		if (zram_read_page(zram, page, index, NULL)) {
++
++		down(&wb_ctx.inflight_sem);
++		req = alloc_wb_request(zram, &wb_ctx, index, blk_idx,
++				       reserved_limit);
++		if (IS_ERR(req)) {
++			up(&wb_ctx.inflight_sem);
+ 			zram_slot_lock(zram, index);
+ 			zram_clear_flag(zram, index, ZRAM_UNDER_WB);
+ 			zram_clear_flag(zram, index, ZRAM_IDLE);
+ 			zram_slot_unlock(zram, index);
+-			continue;
++			if (reserved_limit) {
++				spin_lock(&zram->wb_limit_lock);
++				if (zram->wb_limit_enable)
++					zram->bd_wb_limit += 1UL << (PAGE_SHIFT - 12);
++				spin_unlock(&zram->wb_limit_lock);
++			}
++			ret = PTR_ERR(req);
++			break;
+ 		}
+ 
+-		bio_init(&bio, zram->bdev, &bio_vec, 1,
+-			 REQ_OP_WRITE | REQ_SYNC);
+-		bio.bi_iter.bi_sector = blk_idx * (PAGE_SIZE >> 9);
+-		__bio_add_page(&bio, page, PAGE_SIZE, 0);
+-
+-		/*
+-		 * XXX: A single page IO would be inefficient for write
+-		 * but it would be not bad as starter.
+-		 */
+-		err = submit_bio_wait(&bio);
+-		if (err) {
++		if (zram_read_page(zram, bio_first_page_all(req->bio), index,
++				   NULL)) {
++			free_wb_request(req);
++			up(&wb_ctx.inflight_sem);
+ 			zram_slot_lock(zram, index);
+ 			zram_clear_flag(zram, index, ZRAM_UNDER_WB);
+ 			zram_clear_flag(zram, index, ZRAM_IDLE);
+ 			zram_slot_unlock(zram, index);
+-			/*
+-			 * BIO errors are not fatal, we continue and simply
+-			 * attempt to writeback the remaining objects (pages).
+-			 * At the same time we need to signal user-space that
+-			 * some writes (at least one, but also could be all of
+-			 * them) were not successful and we do so by returning
+-			 * the most recent BIO error.
+-			 */
+-			ret = err;
++			if (reserved_limit) {
++				spin_lock(&zram->wb_limit_lock);
++				if (zram->wb_limit_enable)
++					zram->bd_wb_limit += 1UL << (PAGE_SHIFT - 12);
++				spin_unlock(&zram->wb_limit_lock);
++			}
+ 			continue;
+ 		}
+ 
+-		atomic64_inc(&zram->stats.bd_writes);
+-		/*
+-		 * We released zram_slot_lock so need to check if the slot was
+-		 * changed. If there is freeing for the slot, we can catch it
+-		 * easily by zram_allocated.
+-		 * A subtle case is the slot is freed/reallocated/marked as
+-		 * ZRAM_IDLE again. To close the race, idle_store doesn't
+-		 * mark ZRAM_IDLE once it found the slot was ZRAM_UNDER_WB.
+-		 * Thus, we could close the race by checking ZRAM_IDLE bit.
+-		 */
+-		zram_slot_lock(zram, index);
+-		if (!zram_allocated(zram, index) ||
+-			  !zram_test_flag(zram, index, ZRAM_IDLE)) {
+-			zram_clear_flag(zram, index, ZRAM_UNDER_WB);
+-			zram_clear_flag(zram, index, ZRAM_IDLE);
+-			goto next;
+-		}
+-
+-		zram_free_page(zram, index);
+-		zram_clear_flag(zram, index, ZRAM_UNDER_WB);
+-		zram_set_flag(zram, index, ZRAM_WB);
+-		zram_set_element(zram, index, blk_idx);
++		atomic_inc(&wb_ctx.in_flight);
+ 		blk_idx = 0;
+-		atomic64_inc(&zram->stats.pages_stored);
+-		spin_lock(&zram->wb_limit_lock);
+-		if (zram->wb_limit_enable && zram->bd_wb_limit > 0)
+-			zram->bd_wb_limit -=  1UL << (PAGE_SHIFT - 12);
+-		spin_unlock(&zram->wb_limit_lock);
++		submit_bio(req->bio);
++		continue;
++
+ next:
+ 		zram_slot_unlock(zram, index);
+ 	}
+ 
+ 	if (blk_idx)
+ 		free_block_bdev(zram, blk_idx);
+-	__free_page(page);
++
++	if (atomic_dec_and_test(&wb_ctx.in_flight))
++		complete(&wb_ctx.all_done);
++	wait_for_completion(&wb_ctx.all_done);
++
++	if (ret == len && atomic_read(&wb_ctx.last_err))
++		ret = atomic_read(&wb_ctx.last_err);
++
+ release_init_lock:
+ 	up_read(&zram->init_lock);
+ 
+@@ -854,8 +829,6 @@ static int read_from_bdev(struct zram *zram, struct page *page,
+ {
+ 	return -EIO;
+ }
+-
+-static void free_block_bdev(struct zram *zram, unsigned long blk_idx) {};
+ #endif
+ 
+ #ifdef CONFIG_ZRAM_MEMORY_TRACKING
+@@ -1276,7 +1249,7 @@ static bool zram_meta_alloc(struct zram *zram, u64 disksize)
+  * caller should hold this table index entry's bit_spinlock to
+  * indicate this index entry is accessing.
+  */
+-static void zram_free_page(struct zram *zram, size_t index)
++void zram_free_page(struct zram *zram, size_t index)
+ {
+ 	unsigned long handle;
+ 
+@@ -2466,6 +2439,10 @@ static int __init zram_init(void)
+ 		num_devices--;
+ 	}
+ 
++	ret = setup_zram_writeback();
++	if (ret)
++		goto out_error;
++
+ 	return 0;
+ 
+ out_error:
+@@ -2475,6 +2452,7 @@ static int __init zram_init(void)
+ 
+ static void __exit zram_exit(void)
+ {
++	destroy_zram_writeback();
+ 	destroy_devices();
+ }
+ 
+diff --git a/drivers/block/zram/zram_drv.h b/drivers/block/zram/zram_drv.h
+index 35e322144..c3d39e56d 100644
+--- a/drivers/block/zram/zram_drv.h
++++ b/drivers/block/zram/zram_drv.h
+@@ -140,4 +140,13 @@ struct zram {
+ 	struct dentry *debugfs_dir;
+ #endif
+ };
++
++void zram_slot_lock(struct zram *zram, u32 index);
++void zram_slot_unlock(struct zram *zram, u32 index);
++bool zram_allocated(struct zram *zram, u32 index);
++bool zram_test_flag(struct zram *zram, u32 index, enum zram_pageflags flag);
++void zram_set_flag(struct zram *zram, u32 index, enum zram_pageflags flag);
++void zram_clear_flag(struct zram *zram, u32 index, enum zram_pageflags flag);
++void zram_set_element(struct zram *zram, u32 index, unsigned long element);
++void zram_free_page(struct zram *zram, size_t index);
+ #endif
+diff --git a/drivers/block/zram/zram_wb.c b/drivers/block/zram/zram_wb.c
+new file mode 100644
+index 000000000..86384d0a5
+--- /dev/null
++++ b/drivers/block/zram/zram_wb.c
+@@ -0,0 +1,267 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#define KMSG_COMPONENT "zram_wb"
++#define pr_fmt(fmt) KMSG_COMPONENT ": " fmt
++
++#include <linux/module.h>
++#include <linux/kernel.h>
++#include <linux/kthread.h>
++#include <linux/wait.h>
++#include <linux/slab.h>
++#include <linux/blkdev.h>
++
++#include "zram_wb.h"
++
++static struct task_struct *wb_thread;
++static DECLARE_WAIT_QUEUE_HEAD(wb_wq);
++static struct zram_wb_request_list wb_req_list;
++
++unsigned long alloc_block_bdev(struct zram *zram)
++{
++	unsigned long blk_idx = 1;
++retry:
++	/* skip 0 bit to confuse zram.handle = 0 */
++	blk_idx = find_next_zero_bit(zram->bitmap, zram->nr_pages, blk_idx);
++	if (blk_idx == zram->nr_pages)
++		return 0;
++
++	if (test_and_set_bit(blk_idx, zram->bitmap))
++		goto retry;
++
++	atomic64_inc(&zram->stats.bd_count);
++	return blk_idx;
++}
++
++void free_block_bdev(struct zram *zram, unsigned long blk_idx)
++{
++	int was_set;
++
++	was_set = test_and_clear_bit(blk_idx, zram->bitmap);
++	WARN_ON_ONCE(!was_set);
++	atomic64_dec(&zram->stats.bd_count);
++}
++
++static void refund_wb_limit(struct zram *zram, bool reserved_limit)
++{
++	if (!reserved_limit)
++		return;
++
++	spin_lock(&zram->wb_limit_lock);
++	if (zram->wb_limit_enable)
++		zram->bd_wb_limit += 1UL << (PAGE_SHIFT - 12);
++	spin_unlock(&zram->wb_limit_lock);
++}
++
++static void complete_wb_request(struct zram_wb_request *req)
++{
++	struct zram *zram = req->zram;
++	struct zram_wb_ctx *ctx = req->ctx;
++	unsigned long index = req->index;
++	unsigned long blk_idx = req->blk_idx;
++	struct bio *bio = req->bio;
++
++	if (bio->bi_status) {
++		atomic_cmpxchg(&ctx->last_err, 0,
++			       blk_status_to_errno(bio->bi_status));
++		zram_slot_lock(zram, index);
++		zram_clear_flag(zram, index, ZRAM_UNDER_WB);
++		zram_clear_flag(zram, index, ZRAM_IDLE);
++		zram_slot_unlock(zram, index);
++		free_block_bdev(zram, blk_idx);
++		refund_wb_limit(zram, req->reserved_limit);
++		goto end;
++	}
++
++	atomic64_inc(&zram->stats.bd_writes);
++	/*
++	 * We released zram_slot_lock so need to check if the slot was
++	 * changed. If there is freeing for the slot, we can catch it
++	 * easily by zram_allocated.
++	 * A subtle case is the slot is freed/reallocated/marked as
++	 * ZRAM_IDLE again. To close the race, idle_store doesn't
++	 * mark ZRAM_IDLE once it found the slot was ZRAM_UNDER_WB.
++	 * Thus, we could close the race by checking ZRAM_IDLE bit.
++	 */
++	zram_slot_lock(zram, index);
++	if (!zram_allocated(zram, index) ||
++	    !zram_test_flag(zram, index, ZRAM_IDLE)) {
++		zram_clear_flag(zram, index, ZRAM_UNDER_WB);
++		zram_clear_flag(zram, index, ZRAM_IDLE);
++		zram_slot_unlock(zram, index);
++		free_block_bdev(zram, blk_idx);
++		refund_wb_limit(zram, req->reserved_limit);
++		goto end;
++	}
++
++	zram_free_page(zram, index);
++	zram_clear_flag(zram, index, ZRAM_UNDER_WB);
++	zram_set_flag(zram, index, ZRAM_WB);
++	zram_set_element(zram, index, blk_idx);
++	atomic64_inc(&zram->stats.pages_stored);
++	zram_slot_unlock(zram, index);
++
++end:
++	free_wb_request(req);
++	up(&ctx->inflight_sem);
++	if (atomic_dec_and_test(&ctx->in_flight))
++		complete(&ctx->all_done);
++}
++
++static void enqueue_wb_request(struct zram_wb_request_list *req_list,
++			       struct zram_wb_request *req)
++{
++	/*
++	 * The enqueue path comes from softirq context:
++	 * blk_done_softirq -> bio_endio -> zram_writeback_end_io
++	 * Use spin_lock_bh for locking.
++	 */
++	spin_lock_bh(&req_list->lock);
++	list_add_tail(&req->node, &req_list->head);
++	req_list->count++;
++	spin_unlock_bh(&req_list->lock);
++}
++
++static struct zram_wb_request *dequeue_wb_request(
++	struct zram_wb_request_list *req_list)
++{
++	struct zram_wb_request *req = NULL;
++
++	spin_lock_bh(&req_list->lock);
++	if (!list_empty(&req_list->head)) {
++		req = list_first_entry(&req_list->head,
++				       struct zram_wb_request,
++				       node);
++		list_del(&req->node);
++		req_list->count--;
++	}
++	spin_unlock_bh(&req_list->lock);
++
++	return req;
++}
++
++static void destroy_wb_request_list(struct zram_wb_request_list *req_list)
++{
++	struct zram_wb_request *req;
++
++	while ((req = dequeue_wb_request(req_list)) != NULL)
++		complete_wb_request(req);
++}
++
++static bool wb_ready_to_run(void)
++{
++	int count;
++
++	spin_lock_bh(&wb_req_list.lock);
++	count = wb_req_list.count;
++	spin_unlock_bh(&wb_req_list.lock);
++
++	return count > 0;
++}
++
++static int wb_thread_func(void *data)
++{
++	while (!kthread_should_stop()) {
++		wait_event(wb_wq, wb_ready_to_run() || kthread_should_stop());
++
++		while (1) {
++			struct zram_wb_request *req;
++
++			req = dequeue_wb_request(&wb_req_list);
++			if (!req)
++				break;
++			complete_wb_request(req);
++		}
++	}
++	return 0;
++}
++
++static void zram_writeback_end_io(struct bio *bio)
++{
++	struct zram_wb_request *req =
++		(struct zram_wb_request *)bio->bi_private;
++
++	enqueue_wb_request(&wb_req_list, req);
++	wake_up(&wb_wq);
++}
++
++struct zram_wb_request *alloc_wb_request(struct zram *zram,
++					 struct zram_wb_ctx *ctx,
++					 unsigned long index,
++					 unsigned long blk_idx,
++					 bool reserved_limit)
++{
++	struct zram_wb_request *req;
++	struct page *page;
++	struct bio *bio;
++	int err = 0;
++
++	page = alloc_page(GFP_NOIO | __GFP_NOWARN);
++	if (!page)
++		return ERR_PTR(-ENOMEM);
++
++	bio = bio_alloc(zram->bdev, 1, REQ_OP_WRITE, GFP_NOIO | __GFP_NOWARN);
++	if (!bio) {
++		err = -ENOMEM;
++		goto out_free_page;
++	}
++
++	req = kmalloc(sizeof(struct zram_wb_request), GFP_NOIO | __GFP_NOWARN);
++	if (!req) {
++		err = -ENOMEM;
++		goto out_free_bio;
++	}
++	req->zram = zram;
++	req->ctx = ctx;
++	req->index = index;
++	req->blk_idx = blk_idx;
++	req->reserved_limit = reserved_limit;
++	req->bio = bio;
++
++	bio->bi_iter.bi_sector = blk_idx * (PAGE_SIZE >> 9);
++	__bio_add_page(bio, page, PAGE_SIZE, 0);
++	bio->bi_private = req;
++	bio->bi_end_io = zram_writeback_end_io;
++	return req;
++
++out_free_bio:
++	bio_put(bio);
++out_free_page:
++	__free_page(page);
++	return ERR_PTR(err);
++}
++
++void free_wb_request(struct zram_wb_request *req)
++{
++	struct bio *bio = req->bio;
++	struct page *page = bio_first_page_all(bio);
++
++	__free_page(page);
++	bio_put(bio);
++	kfree(req);
++}
++
++int setup_zram_writeback(void)
++{
++	spin_lock_init(&wb_req_list.lock);
++	INIT_LIST_HEAD(&wb_req_list.head);
++	wb_req_list.count = 0;
++
++	wb_thread = kthread_run(wb_thread_func, NULL, "zram_wb_thread");
++	if (IS_ERR(wb_thread)) {
++		int err = PTR_ERR(wb_thread);
++
++		wb_thread = NULL;
++		pr_err("Unable to create zram_wb_thread: %d\n", err);
++		return err;
++	}
++	return 0;
++}
++
++void destroy_zram_writeback(void)
++{
++	if (wb_thread) {
++		kthread_stop(wb_thread);
++		wb_thread = NULL;
++	}
++	destroy_wb_request_list(&wb_req_list);
++}
+diff --git a/drivers/block/zram/zram_wb.h b/drivers/block/zram/zram_wb.h
+new file mode 100644
+index 000000000..1a64da000
+--- /dev/null
++++ b/drivers/block/zram/zram_wb.h
+@@ -0,0 +1,55 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++#ifndef _ZRAM_WRITEBACK_H_
++#define _ZRAM_WRITEBACK_H_
++
++#include <linux/bio.h>
++#include <linux/completion.h>
++#include <linux/semaphore.h>
++#include <linux/types.h>
++#include "zram_drv.h"
++
++#define ZRAM_WB_MAX_IN_FLIGHT	64
++
++struct zram_wb_ctx {
++	struct completion	all_done;
++	atomic_t		in_flight;
++	atomic_t		last_err;
++	struct semaphore	inflight_sem;
++};
++
++struct zram_wb_request {
++	struct zram		*zram;
++	struct zram_wb_ctx	*ctx;
++	unsigned long		index;
++	unsigned long		blk_idx;
++	bool			reserved_limit;
++	struct bio		*bio;
++	struct list_head	node;
++};
++
++struct zram_wb_request_list {
++	struct list_head	head;
++	int			count;
++	spinlock_t		lock;
++};
++
++#if IS_ENABLED(CONFIG_ZRAM_WRITEBACK)
++unsigned long alloc_block_bdev(struct zram *zram);
++void free_block_bdev(struct zram *zram, unsigned long blk_idx);
++int setup_zram_writeback(void);
++void destroy_zram_writeback(void);
++struct zram_wb_request *alloc_wb_request(struct zram *zram,
++					 struct zram_wb_ctx *ctx,
++					 unsigned long index,
++					 unsigned long blk_idx,
++					 bool reserved_limit);
++void free_wb_request(struct zram_wb_request *req);
++#else
++static inline unsigned long alloc_block_bdev(struct zram *zram) { return 0; }
++static inline void free_block_bdev(struct zram *zram, unsigned long blk_idx) {}
++static inline int setup_zram_writeback(void) { return 0; }
++static inline void destroy_zram_writeback(void) {}
++#endif
++
++#endif /* _ZRAM_WRITEBACK_H_ */
+-- 
+2.43.0
+

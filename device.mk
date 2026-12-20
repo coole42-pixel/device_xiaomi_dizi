@@ -7,9 +7,9 @@
 
 # Platform (must be set before aospa-target.mk -> device/qcom/common/common.mk)
 TARGET_BOARD_PLATFORM := parrot
-# dizi uses monolithic Linux 6.6.57 kernel from device/xiaomi/dizi-kernel-6.6-exp
+# dizi uses monolithic Linux 6.6.57 kernel from device/xiaomi/dizi-kernel-6.6-lkml-turbo
 TARGET_USES_KERNEL_PLATFORM := false
-PRODUCT_COPY_FILES += $(LOCAL_PATH)-kernel-6.6-exp/Image:kernel
+PRODUCT_COPY_FILES += $(LOCAL_PATH)-kernel-6.6-lkml-turbo/Image:kernel
 # Linux 6.6 is newer than the API 31 shipping kernel FCM entries (5.10, 5.15, 6.1).
 PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 

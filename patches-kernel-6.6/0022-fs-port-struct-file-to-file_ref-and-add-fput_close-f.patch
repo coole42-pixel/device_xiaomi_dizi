@@ -1,0 +1,417 @@
+From 4c00ea615d4f8b34dbbacbde101e82606fcc5c82 Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 06:26:37 +0000
+Subject: [PATCH 22/23] fs: port struct file to file_ref and add fput_close
+ fast path
+
+Backport of Linux 6.13 VFS file_ref scaling commits:
+- 08ef26ea9ab3: fs: add file_ref
+- 90ee6ed776c0: fs: port files to file_ref
+- e83588458f65: file: add fput and file_ref_put routines optimized for close
+- d1f7256a5a52: fs: fall back to file_ref_put() for non-last reference
+
+6.6.57 safety adaptations:
+- Kept kmem_cache_zalloc() in fs/file_table.c (filp_cachep does not use
+  SLAB_TYPESAFE_BY_RCU on 6.6.57)
+- Included <linux/cleanup.h> in include/linux/file_ref.h for guard(preempt)()
+- Wired fput_close() in fs/open.c:filp_close()
+- Updated i915, vmwgfx, and ivpu drivers for tree-wide consistency
+---
+ drivers/accel/ivpu/ivpu_gem.c         |   2 +-
+ drivers/gpu/drm/i915/gt/shmem_utils.c |   2 +-
+ drivers/gpu/drm/vmwgfx/ttm_object.c   |   2 +-
+ fs/eventpoll.c                        |   2 +-
+ fs/file.c                             |  28 +++++
+ fs/file_table.c                       |  48 +++++----
+ fs/internal.h                         |   2 +
+ fs/open.c                             |   2 +-
+ include/linux/file_ref.h              | 144 ++++++++++++++++++++++++++
+ include/linux/fs.h                    |   9 +-
+ 10 files changed, 213 insertions(+), 28 deletions(-)
+ create mode 100644 include/linux/file_ref.h
+
+diff --git a/drivers/accel/ivpu/ivpu_gem.c b/drivers/accel/ivpu/ivpu_gem.c
+index d09f13b35..6529b4cd6 100644
+--- a/drivers/accel/ivpu/ivpu_gem.c
++++ b/drivers/accel/ivpu/ivpu_gem.c
+@@ -715,7 +715,7 @@ static void ivpu_bo_print_info(struct ivpu_bo *bo, struct drm_printer *p)
+ 	unsigned long dma_refcount = 0;
+ 
+ 	if (bo->base.dma_buf && bo->base.dma_buf->file)
+-		dma_refcount = atomic_long_read(&bo->base.dma_buf->file->f_count);
++		dma_refcount = file_count(bo->base.dma_buf->file);
+ 
+ 	drm_printf(p, "%5u %6d %16llx %10lu %10u %12lu %14s\n",
+ 		   bo->ctx->id, bo->handle, bo->vpu_addr, bo->base.size,
+diff --git a/drivers/gpu/drm/i915/gt/shmem_utils.c b/drivers/gpu/drm/i915/gt/shmem_utils.c
+index bccc3a120..03b3926ac 100644
+--- a/drivers/gpu/drm/i915/gt/shmem_utils.c
++++ b/drivers/gpu/drm/i915/gt/shmem_utils.c
+@@ -39,7 +39,7 @@ struct file *shmem_create_from_object(struct drm_i915_gem_object *obj)
+ 
+ 	if (i915_gem_object_is_shmem(obj)) {
+ 		file = obj->base.filp;
+-		atomic_long_inc(&file->f_count);
++		file_ref_inc(&file->f_ref);
+ 		return file;
+ 	}
+ 
+diff --git a/drivers/gpu/drm/vmwgfx/ttm_object.c b/drivers/gpu/drm/vmwgfx/ttm_object.c
+index ddf8373c1..ab1cebc0e 100644
+--- a/drivers/gpu/drm/vmwgfx/ttm_object.c
++++ b/drivers/gpu/drm/vmwgfx/ttm_object.c
+@@ -475,7 +475,7 @@ void ttm_object_device_release(struct ttm_object_device **p_tdev)
+  */
+ static bool __must_check get_dma_buf_unless_doomed(struct dma_buf *dmabuf)
+ {
+-	return atomic_long_inc_not_zero(&dmabuf->file->f_count) != 0L;
++	return file_ref_get(&dmabuf->file->f_ref);
+ }
+ 
+ /**
+diff --git a/fs/eventpoll.c b/fs/eventpoll.c
+index 0ed73bc7d..c2f5576be 100644
+--- a/fs/eventpoll.c
++++ b/fs/eventpoll.c
+@@ -899,7 +899,7 @@ static struct file *epi_fget(const struct epitem *epi)
+ 	struct file *file;
+ 
+ 	file = epi->ffd.file;
+-	if (!atomic_long_inc_not_zero(&file->f_count))
++	if (!file_ref_get(&file->f_ref))
+ 		file = NULL;
+ 	return file;
+ }
+diff --git a/fs/file.c b/fs/file.c
+index e53fee639..f202eda23 100644
+--- a/fs/file.c
++++ b/fs/file.c
+@@ -20,10 +20,38 @@
+ #include <linux/spinlock.h>
+ #include <linux/rcupdate.h>
+ #include <linux/close_range.h>
++#include <linux/file_ref.h>
+ #include <net/sock.h>
+ 
+ #include "internal.h"
+ 
++/**
++ * __file_ref_put - Slowpath of file_ref_put()
++ * @ref:	Pointer to the reference count
++ * @cnt:	Current reference count
++ */
++bool __file_ref_put(file_ref_t *ref, unsigned long cnt)
++{
++	/* Did this drop the last reference? */
++	if (likely(cnt == FILE_REF_NOREF)) {
++		if (!atomic_long_try_cmpxchg_release(&ref->refcnt, &cnt, FILE_REF_DEAD))
++			return false;
++
++		smp_acquire__after_ctrl_dep();
++		return true;
++	}
++
++	if (WARN_ONCE(cnt >= FILE_REF_RELEASED, "imbalanced put on file reference count")) {
++		atomic_long_set(&ref->refcnt, FILE_REF_DEAD);
++		return false;
++	}
++
++	if (cnt > FILE_REF_MAXREF)
++		atomic_long_set(&ref->refcnt, FILE_REF_SATURATED);
++	return false;
++}
++EXPORT_SYMBOL_GPL(__file_ref_put);
++
+ unsigned int sysctl_nr_open __read_mostly = 1024*1024;
+ unsigned int sysctl_nr_open_min = BITS_PER_LONG;
+ /* our min() is unusable in constant expressions ;-/ */
+diff --git a/fs/file_table.c b/fs/file_table.c
+index ee21b3da9..c896b4607 100644
+--- a/fs/file_table.c
++++ b/fs/file_table.c
+@@ -164,7 +164,7 @@ static int init_file(struct file *f, int flags, const struct cred *cred)
+ 		return error;
+ 	}
+ 
+-	atomic_long_set(&f->f_count, 1);
++	file_ref_init(&f->f_ref, 1);
+ 	rwlock_init(&f->f_owner.lock);
+ 	spin_lock_init(&f->f_lock);
+ 	mutex_init(&f->f_pos_lock);
+@@ -430,25 +430,35 @@ EXPORT_SYMBOL_GPL(flush_delayed_fput);
+ 
+ static DECLARE_DELAYED_WORK(delayed_fput_work, delayed_fput);
+ 
+-void fput(struct file *file)
++static void __fput_deferred(struct file *file)
+ {
+-	if (atomic_long_dec_and_test(&file->f_count)) {
+-		struct task_struct *task = current;
+-
+-		if (likely(!in_interrupt() && !(task->flags & PF_KTHREAD))) {
+-			init_task_work(&file->f_rcuhead, ____fput);
+-			if (!task_work_add(task, &file->f_rcuhead, TWA_RESUME))
+-				return;
+-			/*
+-			 * After this task has run exit_task_work(),
+-			 * task_work_add() will fail.  Fall through to delayed
+-			 * fput to avoid leaking *file.
+-			 */
+-		}
+-
+-		if (llist_add(&file->f_llist, &delayed_fput_list))
+-			schedule_delayed_work(&delayed_fput_work, 1);
++	struct task_struct *task = current;
++
++	if (likely(!in_interrupt() && !(task->flags & PF_KTHREAD))) {
++		init_task_work(&file->f_rcuhead, ____fput);
++		if (!task_work_add(task, &file->f_rcuhead, TWA_RESUME))
++			return;
++		/*
++		 * After this task has run exit_task_work(),
++		 * task_work_add() will fail.  Fall through to delayed
++		 * fput to avoid leaking *file.
++		 */
+ 	}
++
++	if (llist_add(&file->f_llist, &delayed_fput_list))
++		schedule_delayed_work(&delayed_fput_work, 1);
++}
++
++void fput(struct file *file)
++{
++	if (file_ref_put(&file->f_ref))
++		__fput_deferred(file);
++}
++
++void fput_close(struct file *file)
++{
++	if (file_ref_put_close(&file->f_ref))
++		__fput_deferred(file);
+ }
+ 
+ /*
+@@ -461,7 +471,7 @@ void fput(struct file *file)
+  */
+ void __fput_sync(struct file *file)
+ {
+-	if (atomic_long_dec_and_test(&file->f_count))
++	if (file_ref_put(&file->f_ref))
+ 		__fput(file);
+ }
+ 
+diff --git a/fs/internal.h b/fs/internal.h
+index d64ae0399..598568c9c 100644
+--- a/fs/internal.h
++++ b/fs/internal.h
+@@ -105,6 +105,8 @@ static inline void put_file_access(struct file *file)
+ 	}
+ }
+ 
++void fput_close(struct file *);
++
+ /*
+  * super.c
+  */
+diff --git a/fs/open.c b/fs/open.c
+index b17b9c8d6..80a195310 100644
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -1591,7 +1591,7 @@ int filp_close(struct file *filp, fl_owner_t id)
+ 	int retval;
+ 
+ 	retval = filp_flush(filp, id);
+-	fput(filp);
++	fput_close(filp);
+ 
+ 	return retval;
+ }
+diff --git a/include/linux/file_ref.h b/include/linux/file_ref.h
+new file mode 100644
+index 000000000..d2452ef7e
+--- /dev/null
++++ b/include/linux/file_ref.h
+@@ -0,0 +1,144 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _LINUX_FILE_REF_H
++#define _LINUX_FILE_REF_H
++
++#include <linux/atomic.h>
++#include <linux/cleanup.h>
++#include <linux/preempt.h>
++#include <linux/types.h>
++
++/*
++ * file_ref is a reference count implementation specifically for use by
++ * files. It takes inspiration from rcuref but differs in key aspects
++ * such as support for SLAB_TYPESAFE_BY_RCU type caches.
++ *
++ * FILE_REF_ONEREF                FILE_REF_MAXREF
++ * 0x0000000000000000UL      0x7FFFFFFFFFFFFFFFUL
++ * <-------------------valid ------------------->
++ *
++ *                       FILE_REF_SATURATED
++ * 0x8000000000000000UL 0xA000000000000000UL 0xBFFFFFFFFFFFFFFFUL
++ * <-----------------------saturation zone---------------------->
++ *
++ * FILE_REF_RELEASED                   FILE_REF_DEAD
++ * 0xC000000000000000UL         0xE000000000000000UL
++ * <-------------------dead zone------------------->
++ *
++ * FILE_REF_NOREF
++ * 0xFFFFFFFFFFFFFFFFUL
++ */
++
++#ifdef CONFIG_64BIT
++#define FILE_REF_ONEREF		0x0000000000000000UL
++#define FILE_REF_MAXREF		0x7FFFFFFFFFFFFFFFUL
++#define FILE_REF_SATURATED	0xA000000000000000UL
++#define FILE_REF_RELEASED	0xC000000000000000UL
++#define FILE_REF_DEAD		0xE000000000000000UL
++#define FILE_REF_NOREF		0xFFFFFFFFFFFFFFFFUL
++#else
++#define FILE_REF_ONEREF		0x00000000U
++#define FILE_REF_MAXREF		0x7FFFFFFFU
++#define FILE_REF_SATURATED	0xA0000000U
++#define FILE_REF_RELEASED	0xC0000000U
++#define FILE_REF_DEAD		0xE0000000U
++#define FILE_REF_NOREF		0xFFFFFFFFU
++#endif
++
++typedef struct {
++#ifdef CONFIG_64BIT
++	atomic64_t refcnt;
++#else
++	atomic_t refcnt;
++#endif
++} file_ref_t;
++
++/**
++ * file_ref_init - Initialize a file reference count
++ * @ref: Pointer to the reference count
++ * @cnt: The initial reference count typically '1'
++ */
++static inline void file_ref_init(file_ref_t *ref, unsigned long cnt)
++{
++	atomic_long_set(&ref->refcnt, cnt - 1);
++}
++
++bool __file_ref_put(file_ref_t *ref, unsigned long cnt);
++
++/**
++ * file_ref_get - Acquire one reference on a file
++ * @ref: Pointer to the reference count
++ *
++ * Similar to atomic_inc_not_zero() but saturates at FILE_REF_MAXREF.
++ * Provides full memory ordering.
++ */
++static __always_inline __must_check bool file_ref_get(file_ref_t *ref)
++{
++	return !atomic_long_add_negative(1, &ref->refcnt);
++}
++
++/**
++ * file_ref_inc - Acquire one reference on a file
++ * @ref: Pointer to the reference count
++ *
++ * Acquire an additional reference on a file. Warns if the caller didn't
++ * already hold a reference.
++ */
++static __always_inline void file_ref_inc(file_ref_t *ref)
++{
++	long prior = atomic_long_fetch_inc_relaxed(&ref->refcnt);
++	WARN_ONCE(prior < 0, "file_ref_inc() on a released file reference");
++}
++
++/**
++ * file_ref_put - Release a file reference
++ * @ref: Pointer to the reference count
++ *
++ * Provides release memory ordering, such that prior loads and stores
++ * are done before, and provides an acquire ordering on success such
++ * that free() must come after.
++ */
++static __always_inline __must_check bool file_ref_put(file_ref_t *ref)
++{
++	long cnt;
++
++	guard(preempt)();
++	cnt = atomic_long_dec_return(&ref->refcnt);
++	if (cnt >= 0)
++		return false;
++	return __file_ref_put(ref, cnt);
++}
++
++/**
++ * file_ref_put_close - drop a reference expecting it would transition to FILE_REF_NOREF
++ * @ref: Pointer to the reference count
++ *
++ * Optimized single-atomic drop for the last reference (close() fast path);
++ * falls back to file_ref_put() on contention or non-last reference.
++ */
++static __always_inline __must_check bool file_ref_put_close(file_ref_t *ref)
++{
++	long old;
++
++	old = atomic_long_read(&ref->refcnt);
++	if (likely(old == FILE_REF_ONEREF)) {
++		if (likely(atomic_long_try_cmpxchg(&ref->refcnt, &old, FILE_REF_DEAD)))
++			return true;
++	}
++	return file_ref_put(ref);
++}
++
++/**
++ * file_ref_read - Read the number of file references
++ * @ref: Pointer to the reference count
++ *
++ * Return: The number of held references (0 ... N)
++ */
++static inline unsigned long file_ref_read(file_ref_t *ref)
++{
++	unsigned long c = atomic_long_read(&ref->refcnt);
++
++	/* Return 0 if within the DEAD zone. */
++	return c >= FILE_REF_RELEASED ? 0 : c + 1;
++}
++
++#endif
+diff --git a/include/linux/fs.h b/include/linux/fs.h
+index 5248e03aa..9f553af64 100644
+--- a/include/linux/fs.h
++++ b/include/linux/fs.h
+@@ -44,6 +44,7 @@
+ #include <linux/mnt_idmapping.h>
+ #include <linux/slab.h>
+ #include <linux/rw_hint.h>
++#include <linux/file_ref.h>
+ 
+ #include <asm/byteorder.h>
+ #include <uapi/linux/fs.h>
+@@ -992,7 +993,7 @@ struct file {
+ 	 */
+ 	spinlock_t		f_lock;
+ 	fmode_t			f_mode;
+-	atomic_long_t		f_count;
++	file_ref_t		f_ref;
+ 	struct mutex		f_pos_lock;
+ 	loff_t			f_pos;
+ 	unsigned int		f_flags;
+@@ -1032,11 +1033,11 @@ struct file_handle {
+ 
+ static inline struct file *get_file(struct file *f)
+ {
+-	atomic_long_inc(&f->f_count);
++	file_ref_inc(&f->f_ref);
+ 	return f;
+ }
+-#define get_file_rcu(x) atomic_long_inc_not_zero(&(x)->f_count)
+-#define file_count(x)	atomic_long_read(&(x)->f_count)
++#define get_file_rcu(x) file_ref_get(&(x)->f_ref)
++#define file_count(x)	file_ref_read(&(x)->f_ref)
+ 
+ #define	MAX_NON_LFS	((1UL<<31) - 1)
+ 
+-- 
+2.43.0
+

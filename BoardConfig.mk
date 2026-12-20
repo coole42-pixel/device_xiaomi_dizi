@@ -72,7 +72,7 @@ DEVICE_MANIFEST_FILE += \
 
 # Kernel (Linux 6.6.57 monolithic Image + dizi.dtb; keep stock dizi dtbo.img and dummy vendor_dlkm/*.ko)
 KERNEL_PATH := $(DEVICE_PATH)-kernel
-KERNEL_66_PATH := $(DEVICE_PATH)-kernel-6.6-exp
+KERNEL_66_PATH := $(DEVICE_PATH)-kernel-6.6-lkml-turbo
 TARGET_KERNEL_VERSION := 5.10
 
 BOARD_KERNEL_BASE := 0x00000000

@@ -507,8 +507,8 @@ patch_file(
 
 def patch_qti_kernel_rc(t):
     t = re.sub(
-        r"(write /sys/block/sd[a-h]/queue/scheduler )bfq",
-        r"\1none",
+        r"(write /sys/block/sd[a-h]/queue/scheduler )(bfq|none)",
+        r"\1adios",
         t,
     )
     t = re.sub(
@@ -527,7 +527,7 @@ def patch_qti_kernel_rc(t):
 patch_file(
     "etc/init/hw/init.qti.kernel.rc",
     patch_qti_kernel_rc,
-    "switch UFS sda..sdh scheduler bfq -> none, drop slice_idle, set dm-0..2 readahead 128",
+    "switch UFS sda..sdh scheduler bfq/none -> adios, drop slice_idle, set dm-0..2 readahead 128",
 )
 PY
 fi

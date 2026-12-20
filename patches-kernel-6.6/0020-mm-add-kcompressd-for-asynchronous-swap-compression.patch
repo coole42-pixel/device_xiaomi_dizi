@@ -1,0 +1,306 @@
+From 9f71a26f0310bcfcfa9d7c35745985d20b718bda Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 06:14:51 +0000
+Subject: [PATCH 20/23] mm: add kcompressd for asynchronous swap compression
+
+Backport of Qun-Wei Lin & Barry Song's kcompressd patch gated behind
+CONFIG_KCOMPRESSD=y (enabled in ruan_defconfig).
+Link: https://lists.infradead.org/pipermail/linux-mediatek/2025-April/092763.html
+
+6.6.57 safety adaptations:
+- Store struct kfifo * in pglist_data to avoid circular mmzone.h -> kfifo.h
+  -> scatterlist.h -> mm.h include cycle
+- Offload SWP_SYNCHRONOUS_IO (zram) anon folios from kswapd without missing
+  mem_cgroup_zswap_writeback_enabled() (CONFIG_ZSWAP is disabled)
+- Take folio_get()/folio_put() across kfifo ownership
+- Set PF_MEMALLOC in kcompressd() to prevent recursive reclaim deadlocks during
+  zstd compression (PF_SWAPWRITE was removed in 6.x)
+- Add || kthread_should_stop() to wait_event_interruptible() and drain any
+  remaining queued folios on stop
+- Pass &folio->page to 6.6.57's __swap_writepage(struct page *, ...)
+- Fix full-width comma typo in kswapd_run() pr_err
+---
+ arch/arm64/configs/ruan_defconfig |  1 +
+ include/linux/mmzone.h            |  7 +++
+ mm/Kconfig                        |  9 ++++
+ mm/mm_init.c                      |  3 ++
+ mm/page_io.c                      | 89 +++++++++++++++++++++++++++++++
+ mm/swap.h                         | 10 ++++
+ mm/vmscan.c                       | 45 ++++++++++++++++
+ 7 files changed, 164 insertions(+)
+
+diff --git a/arch/arm64/configs/ruan_defconfig b/arch/arm64/configs/ruan_defconfig
+index ebeef8e86..28519a9cb 100644
+--- a/arch/arm64/configs/ruan_defconfig
++++ b/arch/arm64/configs/ruan_defconfig
+@@ -1062,3 +1062,4 @@ CONFIG_NET_SCH_DEFAULT=y
+ CONFIG_DEFAULT_FQ=y
+ CONFIG_MQ_IOSCHED_ADIOS=y
+ CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
++CONFIG_KCOMPRESSD=y
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 3311757c9..9f308ae8b 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1354,6 +1354,13 @@ typedef struct pglist_data {
+ 
+ 	int kswapd_failures;		/* Number of 'reclaimed == 0' runs */
+ 
++#ifdef CONFIG_KCOMPRESSD
++#define KCOMPRESS_FIFO_SIZE 256
++	wait_queue_head_t kcompressd_wait;
++	struct task_struct *kcompressd;
++	struct kfifo *kcompress_fifo;
++#endif
++
+ 	ANDROID_OEM_DATA(1);
+ #ifdef CONFIG_COMPACTION
+ 	int kcompactd_max_order;
+diff --git a/mm/Kconfig b/mm/Kconfig
+index 7077452f1..4b92b3506 100644
+--- a/mm/Kconfig
++++ b/mm/Kconfig
+@@ -22,6 +22,15 @@ menuconfig SWAP
+ 	  used to provide more virtual memory than the actual RAM present
+ 	  in your computer.  If unsure say Y.
+ 
++config KCOMPRESSD
++	bool "Asynchronous memory compression daemon (kcompressd)"
++	depends on SWAP
++	default y
++	help
++	  Offload synchronous swap compression (e.g. zram) from kswapd into a
++	  dedicated per-node kernel thread (kcompressd) to prevent kswapd from
++	  stalling on compression during high memory pressure.
++
+ config ZSWAP
+ 	bool "Compressed cache for swap pages"
+ 	depends on SWAP
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index dad55dbde..f516b4322 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -1458,6 +1458,9 @@ static void __meminit pgdat_init_internals(struct pglist_data *pgdat)
+ 	pgdat_init_kcompactd(pgdat);
+ 
+ 	init_waitqueue_head(&pgdat->kswapd_wait);
++#ifdef CONFIG_KCOMPRESSD
++	init_waitqueue_head(&pgdat->kcompressd_wait);
++#endif
+ 	init_waitqueue_head(&pgdat->pfmemalloc_wait);
+ 
+ 	for (i = 0; i < NR_VMSCAN_THROTTLE; i++)
+diff --git a/mm/page_io.c b/mm/page_io.c
+index 9af36064a..1bbeca96d 100644
+--- a/mm/page_io.c
++++ b/mm/page_io.c
+@@ -25,6 +25,10 @@
+ #include <linux/sched/task.h>
+ #include <linux/delayacct.h>
+ #include <linux/zswap.h>
++#ifdef CONFIG_KCOMPRESSD
++#include <linux/kthread.h>
++#include <linux/kfifo.h>
++#endif
+ #include "swap.h"
+ 
+ #undef CREATE_TRACE_POINTS
+@@ -175,6 +179,85 @@ int generic_swapfile_activate(struct swap_info_struct *sis,
+ 	goto out;
+ }
+ 
++#ifdef CONFIG_KCOMPRESSD
++static bool swap_sched_async_compress(struct folio *folio)
++{
++	struct swap_info_struct *sis;
++	pg_data_t *pgdat = NODE_DATA(numa_node_id());
++
++	if (unlikely(!pgdat->kcompressd))
++		return false;
++
++	if (!current_is_kswapd())
++		return false;
++
++	if (!folio_test_anon(folio))
++		return false;
++
++	sis = page_swap_info(&folio->page);
++	if (data_race(sis->flags & SWP_SYNCHRONOUS_IO)) {
++		if (kfifo_avail(pgdat->kcompress_fifo) >= sizeof(folio)) {
++			folio_get(folio);
++			if (kfifo_in(pgdat->kcompress_fifo, &folio,
++				     sizeof(folio)) == sizeof(folio)) {
++				wake_up_interruptible(&pgdat->kcompressd_wait);
++				return true;
++			}
++			folio_put(folio);
++		}
++	}
++
++	return false;
++}
++
++static void kcompressd_drain_fifo(pg_data_t *pgdat,
++				  struct writeback_control *wbc)
++{
++	struct folio *folio;
++
++	while (kfifo_out(pgdat->kcompress_fifo, &folio,
++			 sizeof(folio)) == sizeof(folio)) {
++		if (zswap_store(folio)) {
++			folio_start_writeback(folio);
++			folio_unlock(folio);
++			folio_end_writeback(folio);
++		} else {
++			__swap_writepage(&folio->page, wbc);
++		}
++		folio_put(folio);
++	}
++}
++
++int kcompressd(void *p)
++{
++	pg_data_t *pgdat = (pg_data_t *)p;
++	struct writeback_control wbc = {
++		.sync_mode = WB_SYNC_NONE,
++		.nr_to_write = SWAP_CLUSTER_MAX,
++		.range_start = 0,
++		.range_end = LLONG_MAX,
++		.for_reclaim = 1,
++	};
++
++	current->flags |= PF_MEMALLOC;
++
++	while (!kthread_should_stop()) {
++		wait_event_interruptible(pgdat->kcompressd_wait,
++				!kfifo_is_empty(pgdat->kcompress_fifo) ||
++				kthread_should_stop());
++		kcompressd_drain_fifo(pgdat, &wbc);
++	}
++
++	kcompressd_drain_fifo(pgdat, &wbc);
++	return 0;
++}
++#else
++static inline bool swap_sched_async_compress(struct folio *folio)
++{
++	return false;
++}
++#endif
++
+ /*
+  * We may have stale swap cache pages in memory: notice
+  * them here and get rid of the unnecessary final write.
+@@ -198,6 +281,12 @@ int swap_writepage(struct page *page, struct writeback_control *wbc)
+ 		folio_unlock(folio);
+ 		return ret;
+ 	}
++	/*
++	 * Compression within zram might block kswapd; offload to kcompressd
++	 * when possible.
++	 */
++	if (swap_sched_async_compress(folio))
++		return 0;
+ 	if (zswap_store(folio)) {
+ 		folio_start_writeback(folio);
+ 		folio_unlock(folio);
+diff --git a/mm/swap.h b/mm/swap.h
+index 693d1b281..bcdd85a18 100644
+--- a/mm/swap.h
++++ b/mm/swap.h
+@@ -18,6 +18,11 @@ static inline void swap_read_unplug(struct swap_iocb *plug)
+ void swap_write_unplug(struct swap_iocb *sio);
+ int swap_writepage(struct page *page, struct writeback_control *wbc);
+ void __swap_writepage(struct page *page, struct writeback_control *wbc);
++#ifdef CONFIG_KCOMPRESSD
++int kcompressd(void *p);
++#else
++static inline int kcompressd(void *p) { return 0; }
++#endif
+ 
+ /* linux/mm/swap_state.c */
+ /* One swap address space for each 64M swap space */
+@@ -148,5 +153,10 @@ static inline unsigned int folio_swap_flags(struct folio *folio)
+ {
+ 	return 0;
+ }
++
++static inline int kcompressd(void *p)
++{
++	return 0;
++}
+ #endif /* CONFIG_SWAP */
+ #endif /* _MM_SWAP_H */
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 861903005..8f205260f 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -13,6 +13,9 @@
+ #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+ 
+ #include <linux/mm.h>
++#ifdef CONFIG_KCOMPRESSD
++#include <linux/kfifo.h>
++#endif
+ #include <linux/sched/mm.h>
+ #include <linux/module.h>
+ #include <linux/gfp.h>
+@@ -8101,6 +8104,39 @@ void __meminit kswapd_run(int nid)
+ 			pgdat->kswapd = NULL;
+ 		}
+ 	}
++#ifdef CONFIG_KCOMPRESSD
++	if (pgdat->kswapd && !pgdat->kcompressd) {
++		int ret;
++
++		pgdat->kcompress_fifo = kmalloc(sizeof(*pgdat->kcompress_fifo),
++						GFP_KERNEL);
++		if (!pgdat->kcompress_fifo) {
++			pr_err("kcompressd: failed to allocate fifo struct on node %d\n",
++			       nid);
++		} else {
++			ret = kfifo_alloc(pgdat->kcompress_fifo,
++					  KCOMPRESS_FIFO_SIZE * sizeof(struct folio *),
++					  GFP_KERNEL);
++			if (ret) {
++				pr_err("kcompressd: failed to allocate kfifo on node %d: %d\n",
++				       nid, ret);
++				kfree(pgdat->kcompress_fifo);
++				pgdat->kcompress_fifo = NULL;
++			} else {
++				pgdat->kcompressd = kthread_run(kcompressd, pgdat,
++								"kcompressd%d", nid);
++				if (IS_ERR(pgdat->kcompressd)) {
++					pr_err("Failed to start kcompressd on node %d, ret=%ld\n",
++					       nid, PTR_ERR(pgdat->kcompressd));
++					pgdat->kcompressd = NULL;
++					kfifo_free(pgdat->kcompress_fifo);
++					kfree(pgdat->kcompress_fifo);
++					pgdat->kcompress_fifo = NULL;
++				}
++			}
++		}
++	}
++#endif
+ 	pgdat_kswapd_unlock(pgdat);
+ }
+ 
+@@ -8119,6 +8155,15 @@ void __meminit kswapd_stop(int nid)
+ 		kthread_stop(kswapd);
+ 		pgdat->kswapd = NULL;
+ 	}
++#ifdef CONFIG_KCOMPRESSD
++	if (pgdat->kcompressd) {
++		kthread_stop(pgdat->kcompressd);
++		pgdat->kcompressd = NULL;
++		kfifo_free(pgdat->kcompress_fifo);
++		kfree(pgdat->kcompress_fifo);
++		pgdat->kcompress_fifo = NULL;
++	}
++#endif
+ 	pgdat_kswapd_unlock(pgdat);
+ }
+ 
+-- 
+2.43.0
+
