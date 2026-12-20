@@ -1,7 +1,7 @@
 From bae311167640f854777889ef400d72adfe623829 Mon Sep 17 00:00:00 2001
 From: coole42-pixel <coole42-pixel@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 03:55:58 +0000
-Subject: [PATCH 06/12] arm64: dts: dizi: Apply mild 1-corner Adreno 710 GPU
+Subject: [PATCH 06/15] arm64: dts: dizi: Apply mild 1-corner Adreno 710 GPU
  undervolt
 
 ---

@@ -1,0 +1,28 @@
+From a220b019e2044a84b51cb970e1bf3ed3aaf409b1 Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 05:09:04 +0000
+Subject: [PATCH 14/15] arm64: configs: ruan: Enable ZRAM writeback and memory
+ tracking
+
+---
+ arch/arm64/configs/ruan_defconfig | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/configs/ruan_defconfig b/arch/arm64/configs/ruan_defconfig
+index ea5024d5c..569180733 100644
+--- a/arch/arm64/configs/ruan_defconfig
++++ b/arch/arm64/configs/ruan_defconfig
+@@ -1049,7 +1049,9 @@ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
+ # Windows NT synchronization primitive emulation
+ CONFIG_NTSYNC=y
+ 
+-# ZRAM zstd compression
++# ZRAM zstd compression + writeback + memory tracking
++CONFIG_ZRAM_WRITEBACK=y
++CONFIG_ZRAM_MEMORY_TRACKING=y
+ CONFIG_ZSTD_COMPRESS=y
+ CONFIG_ZSTD_DECOMPRESS=y
+ 
+-- 
+2.43.0
+

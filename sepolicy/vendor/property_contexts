@@ -40,3 +40,4 @@ ro.vendor.oem.sno u:object_r:vendor_sno_prop:s0
 vendor.sys.thermal.data.path u:object_r:vendor_thermal_normal_prop:s0
 vendor.pen.state u:object_r:vendor_pen_prop:s0 exact string
 persist.vendor.pen.force u:object_r:vendor_pen_prop:s0 exact bool
+persist.vendor.dizi.touch_max_poll u:object_r:vendor_dizi_touch_prop:s0 exact bool

@@ -116,4 +116,36 @@
     <string name="launcher_effects_summary">Notification shade blur</string>
     <string name="shade_blur_title">Notification shade blur</string>
     <string name="shade_blur_summary">Blur behind the notification shade and quick settings. Off makes pulling them down smoother</string>
+
+    <!-- Hardware Color Calibration (PCC) -->
+    <string name="pcc_title">Color calibration (PCC)</string>
+    <string name="pcc_summary">Hardware RGB gain calibration via SDE DSPP</string>
+    <string name="pcc_preset_title">Color preset</string>
+    <string name="pcc_red_title">Red</string>
+    <string name="pcc_green_title">Green</string>
+    <string name="pcc_blue_title">Blue</string>
+    <string name="pcc_reset_title">Reset</string>
+    <string name="pcc_footer_summary">Adjusts hardware Polynomial Color Correction (PCC) RGB gains inside the display pipeline with zero CPU/GPU overhead.</string>
+    <string-array name="pcc_preset_entries" translatable="false">
+        <item>Default</item>
+        <item>D65 sRGB</item>
+        <item>Cinema P3</item>
+        <item>Cool</item>
+        <item>Warm</item>
+        <item>Custom</item>
+    </string-array>
+    <string-array name="pcc_preset_values" translatable="false">
+        <item>default</item>
+        <item>d65_srgb</item>
+        <item>cinema_p3</item>
+        <item>cool</item>
+        <item>warm</item>
+        <item>custom</item>
+    </string-array>
+
+    <!-- Touch Max Polling -->
+    <string name="touch_max_poll_activity_title">Touch polling rate</string>
+    <string name="touch_max_poll_title">Force max polling rate</string>
+    <string name="touch_max_poll_summary">Keep NT36532 touch locked at max active polling rate while screen is on</string>
+    <string name="touch_max_poll_footer">Prevents idle down-clocking while the display is on and re-applies on every wake without affecting screen-off deep sleep, palm rejection, or Redmi Smart Pen.</string>
 </resources>

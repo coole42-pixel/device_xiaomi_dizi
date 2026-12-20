@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <SwitchPreferenceCompat
+        android:key="touch_max_poll"
+        android:title="@string/touch_max_poll_title"
+        android:summary="@string/touch_max_poll_summary"
+        android:defaultValue="true" />
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="touch_footer"
+        android:title="@string/touch_max_poll_footer"
+        android:selectable="false" />
+</PreferenceScreen>

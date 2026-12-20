@@ -21,4 +21,13 @@ public class Constants {
     // Saturation
     public static final String KEY_SATURATION = "saturation";
     public static final String KEY_SATURATION_PREVIEW = "saturation_preview";
+
+    // Hardware Color Calibration (PCC)
+    public static final String KEY_PCC_PRESET = "pcc_preset";
+    public static final String KEY_PCC_RED = "pcc_red";
+    public static final String KEY_PCC_GREEN = "pcc_green";
+    public static final String KEY_PCC_BLUE = "pcc_blue";
+
+    // Touch Max Polling
+    public static final String KEY_TOUCH_MAX_POLL = "touch_max_poll";
 }

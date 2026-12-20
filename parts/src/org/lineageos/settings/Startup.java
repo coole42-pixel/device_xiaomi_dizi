@@ -29,6 +29,8 @@ import android.util.Log;
 import androidx.preference.PreferenceManager;
 
 import org.lineageos.settings.Constants;
+import org.lineageos.settings.display.ColorCalibrationUtils;
+import org.lineageos.settings.display.TouchSettingsFragment;
 import org.lineageos.settings.utils.ComponentUtils;
 import org.lineageos.settings.utils.FileUtils;
 
@@ -41,13 +43,21 @@ public class Startup extends BroadcastReceiver {
         final String action = intent.getAction();
         Log.d(TAG, "onReceive called with action: " + action);
 
+        if (Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)) {
+            TouchSettingsFragment.applySaved(context);
+            return;
+        }
+
         if (Intent.ACTION_BOOT_COMPLETED.equals(action) || 
             Intent.ACTION_REBOOT.equals(action)) {
 
-            // Adding a delay before applying the saturation
+            TouchSettingsFragment.applySaved(context);
+
+            // Adding a delay before applying the saturation and PCC calibration
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                Log.d(TAG, "Applying saved saturation setting...");
+                Log.d(TAG, "Applying saved saturation and PCC settings...");
                 applySavedSaturation(context);
+                ColorCalibrationUtils.applySaved(context);
             }, 5000); // Delay of 5 seconds
         }
     }

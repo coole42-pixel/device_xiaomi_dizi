@@ -433,12 +433,59 @@ patch_file(
 def patch_kernel_post_boot(t):
     t = t.replace("echo lz4 > /sys/block/zram0/comp_algorithm", "echo zstd > /sys/block/zram0/comp_algorithm")
     t = t.replace("		ra_kb=512\n", "		ra_kb=128\n")
+    # Guard vendor ZRAM setup when Android 17 mmd owns zram0 (writeback + zstd).
+    guard_anchor = "function configure_zram_parameters() {\n"
+    guard_snippet = (
+        "function configure_zram_parameters() {\n"
+        "\tif [ \"$(getprop mmd.zram.enabled)\" == \"true\" ]; then\n"
+        "\t\treturn\n"
+        "\tfi\n"
+    )
+    if 'getprop mmd.zram.enabled' not in t and guard_anchor in t:
+        t = t.replace(guard_anchor, guard_snippet, 1)
+    t = t.replace("echo 180 > /proc/sys/vm/swappiness", "echo 100 > /proc/sys/vm/swappiness")
     return t
 
 patch_file(
     "bin/init.kernel.post_boot.sh",
     patch_kernel_post_boot,
-    "switch ZRAM comp_algorithm lz4 -> zstd and cap >4GB readahead to 128 KB",
+    "guard ZRAM setup for mmd, set swappiness 100, and cap >4GB readahead to 128 KB",
+)
+
+def patch_media_codecs_perf(t):
+    # Prioritize dav1d (c2.android.av1-dav1d.decoder) over libgav1 (c2.android.av1.decoder)
+    # and advertise realistic 1080p60/1440p60 performance limits for SM7435P.
+    t = re.sub(
+        r'<MediaCodec name="c2\.android\.av1\.decoder" type="video/av01" update="true"(?!.*enabled=)',
+        '<MediaCodec name="c2.android.av1.decoder" type="video/av01" update="true" enabled="false" rank="2147483647"',
+        t,
+    )
+    old_dav1d = (
+        '        <MediaCodec name="c2.android.av1-dav1d.decoder" type="video/av01" update="true">\n'
+        '            <Limit name="measured-frame-rate-352x288" range="467-1028" />\n'
+        '            <Limit name="measured-frame-rate-640x360" range="371-817" />\n'
+        '            <Limit name="measured-frame-rate-720x480" range="305-671" />\n'
+        '            <Limit name="measured-frame-rate-1280x720" range="164-361" />\n'
+        '        </MediaCodec>'
+    )
+    new_dav1d = (
+        '        <MediaCodec name="c2.android.av1-dav1d.decoder" type="video/av01" update="true" rank="8">\n'
+        '            <Limit name="measured-frame-rate-352x288" range="467-1028" />\n'
+        '            <Limit name="measured-frame-rate-640x360" range="371-817" />\n'
+        '            <Limit name="measured-frame-rate-720x480" range="305-671" />\n'
+        '            <Limit name="measured-frame-rate-1280x720" range="164-361" />\n'
+        '            <Limit name="measured-frame-rate-1920x1080" range="75-165" />\n'
+        '            <Limit name="measured-frame-rate-2560x1440" range="45-95" />\n'
+        '        </MediaCodec>'
+    )
+    if old_dav1d in t:
+        t = t.replace(old_dav1d, new_dav1d, 1)
+    return t
+
+patch_file(
+    "etc/media_codecs_performance_parrot_v0.xml",
+    patch_media_codecs_perf,
+    "prioritize dav1d AV1 decoder with 1080p/1440p rates and disable libgav1",
 )
 
 def patch_parrot_post_boot(t):

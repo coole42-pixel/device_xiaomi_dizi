@@ -1,7 +1,7 @@
 From 5f881ead7ed1d0441d8334f1cf3b1d0c5cb5c510 Mon Sep 17 00:00:00 2001
 From: coole42-pixel <coole42-pixel@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 04:45:45 +0000
-Subject: [PATCH 12/12] fs: susfs: Stub SUSFS_LOGI_RL and SUSFS_LOGE_RL when
+Subject: [PATCH 12/15] fs: susfs: Stub SUSFS_LOGI_RL and SUSFS_LOGE_RL when
  logging is disabled
 
 ---

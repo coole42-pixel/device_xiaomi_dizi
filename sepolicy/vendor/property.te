@@ -20,3 +20,6 @@ vendor_public_prop(vendor_sno_prop)
 # Thermal
 vendor_public_prop(vendor_thermal_normal_prop)
 system_public_prop(vendor_pen_prop)
+
+# Touch
+vendor_public_prop(vendor_dizi_touch_prop)

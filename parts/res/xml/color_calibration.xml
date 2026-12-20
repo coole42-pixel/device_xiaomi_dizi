@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:settings="http://schemas.android.com/apk/res-auto">
+
+    <ListPreference
+        android:key="pcc_preset"
+        android:title="@string/pcc_preset_title"
+        android:entries="@array/pcc_preset_entries"
+        android:entryValues="@array/pcc_preset_values"
+        android:defaultValue="default"
+        android:summary="%s" />
+
+    <org.lineageos.settings.CustomSeekBarPreference
+        android:key="pcc_red"
+        android:title="@string/pcc_red_title"
+        android:max="100"
+        android:min="0"
+        android:defaultValue="100"
+        settings:units="%"
+        settings:continuousUpdates="true" />
+
+    <org.lineageos.settings.CustomSeekBarPreference
+        android:key="pcc_green"
+        android:title="@string/pcc_green_title"
+        android:max="100"
+        android:min="0"
+        android:defaultValue="100"
+        settings:units="%"
+        settings:continuousUpdates="true" />
+
+    <org.lineageos.settings.CustomSeekBarPreference
+        android:key="pcc_blue"
+        android:title="@string/pcc_blue_title"
+        android:max="100"
+        android:min="0"
+        android:defaultValue="100"
+        settings:units="%"
+        settings:continuousUpdates="true" />
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="pcc_footer"
+        android:title="@string/pcc_footer_summary"
+        android:selectable="false" />
+</PreferenceScreen>

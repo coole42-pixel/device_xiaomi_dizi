@@ -50,6 +50,9 @@ TARGET_NO_BOOTLOADER := true
 
 # Display
 TARGET_SCREEN_DENSITY := 320
+TARGET_HAS_WIDE_COLOR_DISPLAY := true
+TARGET_HAS_HDR_DISPLAY := true
+TARGET_USES_COLOR_METADATA := true
 
 # Hardware
 BOARD_USES_QCOM_HARDWARE := true
@@ -69,7 +72,7 @@ DEVICE_MANIFEST_FILE += \
 
 # Kernel (Linux 6.6.57 monolithic Image + dizi.dtb; keep stock dizi dtbo.img and dummy vendor_dlkm/*.ko)
 KERNEL_PATH := $(DEVICE_PATH)-kernel
-KERNEL_66_PATH := $(DEVICE_PATH)-kernel-6.6
+KERNEL_66_PATH := $(DEVICE_PATH)-kernel-6.6-exp
 TARGET_KERNEL_VERSION := 5.10
 
 BOARD_KERNEL_BASE := 0x00000000

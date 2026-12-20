@@ -17,3 +17,13 @@ persist.vendor.camera.privapp.list=org.codeaurora.snapcam
 
 # Media (64-bit-only device)
 ro.mediaserver.64b.enable=true
+
+# ZRAM zstd + wear-capped UFS writeback via Android 17 mmd (512 MiB/day cap, 2 GiB backing)
+mmd.zram.enabled=true
+mmd.zram.comp_algorithm=zstd
+mmd.zram.size=4294967296
+mmd.zram.writeback.enabled=true
+mmd.zram.writeback.device_size=2147483648
+mmd.zram.writeback.limit.enabled=true
+mmd.zram.writeback.max_bytes_per_day=536870912
+mmd.zram.writeback.min_free_space_mib=1536

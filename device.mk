@@ -7,9 +7,9 @@
 
 # Platform (must be set before aospa-target.mk -> device/qcom/common/common.mk)
 TARGET_BOARD_PLATFORM := parrot
-# dizi uses monolithic Linux 6.6.57 kernel from device/xiaomi/dizi-kernel-6.6
+# dizi uses monolithic Linux 6.6.57 kernel from device/xiaomi/dizi-kernel-6.6-exp
 TARGET_USES_KERNEL_PLATFORM := false
-PRODUCT_COPY_FILES += $(LOCAL_PATH)-kernel-6.6/Image:kernel
+PRODUCT_COPY_FILES += $(LOCAL_PATH)-kernel-6.6-exp/Image:kernel
 # Linux 6.6 is newer than the API 31 shipping kernel FCM entries (5.10, 5.15, 6.1).
 PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 
@@ -181,6 +181,15 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     XiaomiParts
 
+# Patched Mesa Turnip Vulkan driver (alongside untouched stock vulkan.adreno.so)
+PRODUCT_PACKAGES += \
+    vulkan.turnip
+
+# Cromite SystemWebView (replaces AOSP webview and WebViewGoogle64)
+PRODUCT_PACKAGES += \
+    CromiteWebView \
+    WebViewOverlayDizi
+
 # Display (open-source QTI display + lights HALs, without vendor/qcom/common/vendor/display blob overlaps)
 include vendor/qcom/opensource/commonsys-intf/display/config/display-interfaces-product.mk
 include vendor/qcom/opensource/commonsys-intf/display/config/display-product-system.mk
@@ -209,6 +218,7 @@ DIZI_VENDOR_DISPLAY_PROP_KEYS := \
     ro.surface_flinger.game_default_frame_rate_override \
     ro.surface_flinger.supports_background_blur \
     ro.surface_flinger.wcg_composition_dataspace \
+    ro.surface_flinger.wcg_composition_pixel_format \
     vendor.display.disable_3d_adaptive_tm \
     vendor.display.disable_hw_recovery_dump \
     vendor.display.enable_display_extensions \

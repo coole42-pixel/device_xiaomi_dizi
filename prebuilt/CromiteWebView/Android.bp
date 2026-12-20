@@ -1,0 +1,15 @@
+// Prebuilt Cromite SystemWebView (official arm64 release APK, fetched via fetch-cromite-webview.sh).
+android_app_import {
+    name: "CromiteWebView",
+    apk: "arm64_SystemWebView.apk",
+    presigned: true,
+    preprocessed: true,
+    product_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    overrides: [
+        "webview",
+        "WebViewGoogle64",
+    ],
+}

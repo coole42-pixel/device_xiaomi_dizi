@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/pcc_reset"
+        android:icon="@drawable/ic_custom_seekbar_reset"
+        android:showAsAction="ifRoom"
+        android:title="@string/pcc_reset_title" />
+</menu>

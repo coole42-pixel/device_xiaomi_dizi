@@ -1,0 +1,12 @@
+// Patched Mesa Turnip (Adreno 710 + u_gralloc UBWC patch) installed alongside stock vulkan.adreno.so.
+cc_prebuilt_library_shared {
+    name: "vulkan.turnip",
+    vendor: true,
+    relative_install_path: "hw",
+    compile_multilib: "64",
+    srcs: ["vulkan.turnip.so"],
+    strip: {
+        none: true,
+    },
+    check_elf_files: false,
+}

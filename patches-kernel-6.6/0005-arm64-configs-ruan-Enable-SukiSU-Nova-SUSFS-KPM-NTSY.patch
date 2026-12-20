@@ -1,7 +1,7 @@
 From 25a5cf326ab9faf4f5ed7f6cd338e21397999502 Mon Sep 17 00:00:00 2001
 From: coole42-pixel <coole42-pixel@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 03:55:58 +0000
-Subject: [PATCH 05/12] arm64: configs: ruan: Enable SukiSU-Nova, SUSFS, KPM,
+Subject: [PATCH 05/15] arm64: configs: ruan: Enable SukiSU-Nova, SUSFS, KPM,
  NTSYNC, and ZRAM zstd
 
 ---

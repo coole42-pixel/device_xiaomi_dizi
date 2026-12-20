@@ -170,5 +170,37 @@
             </intent-filter>
         </service>
 
+        <!-- Hardware Color Calibration (PCC) -->
+        <activity
+            android:name=".display.ColorCalibrationActivity"
+            android:label="@string/pcc_title"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.display" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/pcc_summary" />
+        </activity>
+
+        <!-- Touch Max Polling -->
+        <activity
+            android:name=".display.TouchSettingsActivity"
+            android:label="@string/touch_max_poll_activity_title"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.display" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/touch_max_poll_summary" />
+        </activity>
+
     </application>
 </manifest>
