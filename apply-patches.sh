@@ -401,4 +401,88 @@ if [ -d "${TOP}/device/xiaomi/dizi-kernel" ]; then
     fi
 fi
 
+# Tune vendor/xiaomi/dizi post-boot ZRAM (zstd), WALT, and UFS I/O defaults.
+VENDOR_DIR="${TOP}/vendor/xiaomi/dizi/proprietary/vendor"
+if [ -d "${VENDOR_DIR}" ]; then
+    python3 - "${VENDOR_DIR}" <<'PY'
+import os, re, sys
+
+vdir = sys.argv[1]
+
+def patch_file(rel, transform, desc):
+    path = os.path.join(vdir, rel)
+    if not os.path.isfile(path):
+        print(f"WARN: {path} not found, skipping {desc}", file=sys.stderr)
+        return
+    with open(path, "r", encoding="utf-8") as f:
+        orig = f.read()
+    new = transform(orig)
+    if new != orig:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(new)
+        print(f"APPLY: {desc} ({rel})")
+    else:
+        print(f"SKIP (already patched): {rel}")
+
+patch_file(
+    "bin/init.qcom.post_boot.sh",
+    lambda t: t.replace("echo lz4 > /sys/block/zram0/comp_algorithm", "echo zstd > /sys/block/zram0/comp_algorithm"),
+    "switch ZRAM comp_algorithm lz4 -> zstd",
+)
+
+def patch_kernel_post_boot(t):
+    t = t.replace("echo lz4 > /sys/block/zram0/comp_algorithm", "echo zstd > /sys/block/zram0/comp_algorithm")
+    t = t.replace("		ra_kb=512\n", "		ra_kb=128\n")
+    return t
+
+patch_file(
+    "bin/init.kernel.post_boot.sh",
+    patch_kernel_post_boot,
+    "switch ZRAM comp_algorithm lz4 -> zstd and cap >4GB readahead to 128 KB",
+)
+
+def patch_parrot_post_boot(t):
+    t = t.replace(
+        "echo -6 > /sys/devices/system/cpu/cpufreq/policy$goldpolicy_id/walt/boost",
+        "echo 0 > /sys/devices/system/cpu/cpufreq/policy$goldpolicy_id/walt/boost",
+    )
+    t = t.replace(
+        "echo 614400 > /sys/devices/system/cpu/cpufreq/policy0/walt/rtg_boost_freq",
+        "echo 806400 > /sys/devices/system/cpu/cpufreq/policy0/walt/rtg_boost_freq",
+    )
+    return t
+
+patch_file(
+    "bin/init.kernel.post_boot-parrot.sh",
+    patch_parrot_post_boot,
+    "fix policy4 walt/boost (-6 -> 0) and policy0 rtg_boost_freq (614400 -> 806400)",
+)
+
+def patch_qti_kernel_rc(t):
+    t = re.sub(
+        r"(write /sys/block/sd[a-h]/queue/scheduler )bfq",
+        r"\1none",
+        t,
+    )
+    t = re.sub(
+        r"^[ \t]*write /sys/block/sd[a-h]/queue/iosched/slice_idle 0\r?\n",
+        "",
+        t,
+        flags=re.M,
+    )
+    t = re.sub(
+        r"(write /sys/block/dm-[0-2]/queue/read_ahead_kb )512",
+        r"\g<1>128",
+        t,
+    )
+    return t
+
+patch_file(
+    "etc/init/hw/init.qti.kernel.rc",
+    patch_qti_kernel_rc,
+    "switch UFS sda..sdh scheduler bfq -> none, drop slice_idle, set dm-0..2 readahead 128",
+)
+PY
+fi
+
 echo "Done applying AOSPA calcite patches for dizi."

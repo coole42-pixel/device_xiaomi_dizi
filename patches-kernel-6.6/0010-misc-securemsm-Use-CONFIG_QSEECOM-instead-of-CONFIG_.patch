@@ -1,0 +1,26 @@
+From 37323410d46ecbeb17835b1edd6ffb5d975b20d3 Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 04:39:19 +0000
+Subject: [PATCH 10/12] misc: securemsm: Use CONFIG_QSEECOM instead of
+ CONFIG_QSEECOM_COMPAT for smcinvoke listener callbacks
+
+---
+ drivers/misc/securemsm/Makefile | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/misc/securemsm/Makefile b/drivers/misc/securemsm/Makefile
+index cb3128731..1ccaadcf6 100644
+--- a/drivers/misc/securemsm/Makefile
++++ b/drivers/misc/securemsm/Makefile
+@@ -11,7 +11,7 @@ ccflags-y += -I$(srctree)/$(src) \
+ 	     -I$(srctree)/$(src)/include/uapi \
+ 	     -I$(srctree)/$(src)/include/uapi/linux \
+ 	     -include $(srctree)/$(src)/config/sec-kernel_defconfig.h \
+-	     -include $(srctree)/$(src)/config/sec-kernel_defconfig_qseecom_compat.h \
++	     -include $(srctree)/$(src)/config/sec-kernel_defconfig_qseecom.h \
+ 	     -include $(srctree)/$(src)/config/sec-kernel_defconfig_smcinvoke.h
+ 
+ obj-y += qseecom_dlkm.o
+-- 
+2.43.0
+

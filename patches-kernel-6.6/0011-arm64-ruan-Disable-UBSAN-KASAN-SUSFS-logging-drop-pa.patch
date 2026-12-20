@@ -1,0 +1,67 @@
+From 8b08de24d9daa678323d8bca78a49ead27a3a194 Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 04:39:20 +0000
+Subject: [PATCH 11/12] arm64: ruan: Disable UBSAN/KASAN/SUSFS logging, drop
+ page_poison=on, and default net sch to fq
+
+---
+ arch/arm64/boot/dts/ruan/parrot.dtsi |  2 +-
+ arch/arm64/configs/ruan_defconfig    | 15 +++++++--------
+ 2 files changed, 8 insertions(+), 9 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/ruan/parrot.dtsi b/arch/arm64/boot/dts/ruan/parrot.dtsi
+index 932dd7f22..dab09d0c1 100644
+--- a/arch/arm64/boot/dts/ruan/parrot.dtsi
++++ b/arch/arm64/boot/dts/ruan/parrot.dtsi
+@@ -29,7 +29,7 @@ / {
+ 
+ 	chosen: chosen {
+ 		stdout-path = "/soc/qcom,qup_uart@98c000:115200n8";
+-		bootargs = "loglevel=6 log_buf_len=256K kernel.panic_on_rcu_stall=1 loop.max_part=7 pcie_ports=compat allow_mismatched_32bit_el0 kasan=off rcupdate.rcu_expedited=1 rcu_nocbs=0-7 ftrace_dump_on_oops pstore.compress=none kpti=0 swiotlb=noforce cgroup.memory=nokmem,nosocket kswapd_per_node=2 slub_debug=- allow_file_spec_access cpufreq.default_governor=performance transparent_hugepage=never page_poison=on can.stats_timer=0 disable_dma32=on android12_only.will_be_removed_soon.memblock_nomap_remove=on cgroup_disable=pressure fw_devlink.strict=1";
++		bootargs = "loglevel=6 log_buf_len=256K kernel.panic_on_rcu_stall=1 loop.max_part=7 pcie_ports=compat allow_mismatched_32bit_el0 kasan=off rcupdate.rcu_expedited=1 rcu_nocbs=0-7 ftrace_dump_on_oops pstore.compress=none kpti=0 swiotlb=noforce cgroup.memory=nokmem,nosocket kswapd_per_node=2 slub_debug=- allow_file_spec_access cpufreq.default_governor=performance transparent_hugepage=never can.stats_timer=0 disable_dma32=on android12_only.will_be_removed_soon.memblock_nomap_remove=on fw_devlink.strict=1";
+ 	};
+ 
+ 	memory { device_type = "memory"; reg = <0 0 0 0>; };
+diff --git a/arch/arm64/configs/ruan_defconfig b/arch/arm64/configs/ruan_defconfig
+index d8dcf065a..ea5024d5c 100644
+--- a/arch/arm64/configs/ruan_defconfig
++++ b/arch/arm64/configs/ruan_defconfig
+@@ -997,16 +997,9 @@ CONFIG_DEBUG_INFO_COMPRESSED_ZSTD=y
+ CONFIG_HEADERS_INSTALL=y
+ # CONFIG_SECTION_MISMATCH_WARN_ONLY is not set
+ CONFIG_MAGIC_SYSRQ=y
+-CONFIG_UBSAN=y
+-CONFIG_UBSAN_TRAP=y
+-# CONFIG_UBSAN_SHIFT is not set
+-# CONFIG_UBSAN_BOOL is not set
+-# CONFIG_UBSAN_ENUM is not set
+ CONFIG_PAGE_OWNER=y
+ CONFIG_PAGE_PINNER=y
+ CONFIG_DEBUG_MEMORY_INIT=y
+-CONFIG_KASAN=y
+-CONFIG_KASAN_HW_TAGS=y
+ CONFIG_KFENCE=y
+ CONFIG_KFENCE_SAMPLE_INTERVAL=500
+ CONFIG_KFENCE_NUM_OBJECTS=63
+@@ -1046,7 +1039,7 @@ CONFIG_KSU_SUSFS_SUS_PATH=y
+ CONFIG_KSU_SUSFS_SUS_MOUNT=y
+ CONFIG_KSU_SUSFS_SUS_KSTAT=y
+ CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+-CONFIG_KSU_SUSFS_ENABLE_LOG=y
++# CONFIG_KSU_SUSFS_ENABLE_LOG is not set
+ CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+ CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+ CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+@@ -1059,3 +1052,9 @@ CONFIG_NTSYNC=y
+ # ZRAM zstd compression
+ CONFIG_ZSTD_COMPRESS=y
+ CONFIG_ZSTD_DECOMPRESS=y
++
++# Release build: disable UBSAN/KASAN overhead, default qdisc to fq for BBRv3
++# CONFIG_UBSAN is not set
++# CONFIG_KASAN is not set
++CONFIG_NET_SCH_DEFAULT=y
++CONFIG_DEFAULT_FQ=y
+-- 
+2.43.0
+
