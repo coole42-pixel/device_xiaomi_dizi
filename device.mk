@@ -181,10 +181,6 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     XiaomiParts
 
-# Patched Mesa Turnip Vulkan driver (alongside untouched stock vulkan.adreno.so)
-PRODUCT_PACKAGES += \
-    vulkan.turnip
-
 # Cromite SystemWebView (replaces AOSP webview and WebViewGoogle64)
 PRODUCT_PACKAGES += \
     CromiteWebView \

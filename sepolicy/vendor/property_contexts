@@ -42,8 +42,5 @@ vendor.pen.state u:object_r:vendor_pen_prop:s0 exact string
 persist.vendor.pen.force u:object_r:vendor_pen_prop:s0 exact bool
 persist.vendor.dizi.touch_max_poll u:object_r:vendor_dizi_touch_prop:s0 exact bool
 
-# Mesa Turnip
-vendor.mesa. u:object_r:vendor_mesa_prop:s0
-
 # ZRAM handoff to mmd
 ro.vendor.dizi.mmd_zram u:object_r:vendor_dizi_zram_prop:s0 exact bool
