@@ -17,7 +17,6 @@ ro.config.alarm_vol_steps=15
 ro.config.system_vol_steps=15
 ro.config.vc_call_vol_steps=11
 ro.vendor.audio.camera.loopback.support=false
-ro.vendor.audio.feature.spatial=7
 ro.vendor.audio.gain.support=true
 ro.vendor.audio.soundtrigger.appdefine.cnn.level=45
 ro.vendor.audio.soundtrigger.appdefine.gmm.level=65
@@ -141,7 +140,7 @@ vendor.gatekeeper.disable_spu=true
 debug.hwui.skia_atrace_enabled=false
 # ADPF: HWUI reports frame durations to the power HAL (hint sessions).
 debug.hwui.use_hint_manager=true
-debug.sf.disable_client_composition_cache=0
+debug.sf.disable_client_composition_cache=1
 # SurfaceFlinger work durations: two 120 Hz frames for apps and for SF (was 13.7/12.3 ms).
 # Recents->app janky 7.0%/11.5% (launcher/display) -> 4.7%/10.1%, QS 3.6% -> 2.8%, for ~3-4 ms
 # more touch-to-display latency (research/performance-report.md).
@@ -149,11 +148,11 @@ debug.sf.early.app.duration=16666666
 debug.sf.early.sf.duration=16666666
 debug.sf.earlyGl.app.duration=16666666
 debug.sf.earlyGl.sf.duration=16666666
-debug.sf.enable_gl_backpressure=0
+debug.sf.enable_gl_backpressure=1
 debug.sf.enable_hwc_vds=1
 debug.sf.enable_transaction_tracing=false
 debug.sf.hw=0
-debug.sf.latch_unsignaled=0
+debug.sf.latch_unsignaled=1
 debug.sf.late.app.duration=16666666
 debug.sf.late.sf.duration=16666666
 debug.sf.layer_caching_active_layer_timeout_ms=1000
@@ -195,10 +194,6 @@ debug.c2.use_dmabufheaps=1
 debug.stagefright.c2inputsurface=-1
 debug.sdm.support_writeback=0
 ro.media.xml_variant.profiles=_parrot_v0
-
-# Media (Dolby)
-ro.vendor.audio.dolby.dax.support=true
-ro.vendor.audio.dolby.surround.enable=true
 
 # FRP
 ro.frp.pst=/dev/block/bootdevice/by-name/frp

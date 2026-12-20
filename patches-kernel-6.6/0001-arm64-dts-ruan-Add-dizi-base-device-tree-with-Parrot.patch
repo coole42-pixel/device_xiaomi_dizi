@@ -1,0 +1,53 @@
+From c8c5013f1055409f0292abfecb9fb5e2eef470d8 Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 03:29:54 +0000
+Subject: [PATCH 1/2] arm64: dts: ruan: Add dizi base device tree with ParrotP
+ msm-ids and 608 MHz MDP clock
+
+---
+ arch/arm64/boot/dts/ruan/Makefile |  1 +
+ arch/arm64/boot/dts/ruan/dizi.dts | 23 +++++++++++++++++++++++
+ 2 files changed, 24 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/ruan/dizi.dts
+
+diff --git a/arch/arm64/boot/dts/ruan/Makefile b/arch/arm64/boot/dts/ruan/Makefile
+index 960d175b2..9fe4f6e36 100644
+--- a/arch/arm64/boot/dts/ruan/Makefile
++++ b/arch/arm64/boot/dts/ruan/Makefile
+@@ -2,3 +2,4 @@
+ # Symbols are kept so that the bootloader can apply ruan's stock dtbo.
+ DTC_FLAGS += -@
+ dtb-y += ruan.dtb
++dtb-y += dizi.dtb
+diff --git a/arch/arm64/boot/dts/ruan/dizi.dts b/arch/arm64/boot/dts/ruan/dizi.dts
+new file mode 100644
+index 000000000..c7d0c5dce
+--- /dev/null
++++ b/arch/arm64/boot/dts/ruan/dizi.dts
+@@ -0,0 +1,23 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Base device tree for dizi (Redmi Pad Pro Wi-Fi, SM7435P "ParrotP") on Linux 6.6.
++ * Extends ruan.dts with all Parrot and ParrotP qcom,msm-id entries matching
++ * dizi's stock dtbo.img entry 0 so ABL matches on Wi-Fi-only SM7435P units.
++ */
++
++#include "ruan.dts"
++
++/ {
++	qcom,msm-id = <0x219 0x10000>,
++		      <0x265 0x10000>,
++		      <0x297 0x10000>,
++		      <0x247 0x10000>,
++		      <0x277 0x10000>,
++		      <0x279 0x10000>,
++		      <0x27a 0x10000>,
++		      <0x27e 0x10000>;
++};
++
++&mdss_mdp {
++	clock-rate = <0 0 608000000 608000000 19200000 608000000>;
++};
+-- 
+2.43.0
+
