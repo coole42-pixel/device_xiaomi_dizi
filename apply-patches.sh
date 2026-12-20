@@ -424,24 +424,41 @@ def patch_file(rel, transform, desc):
     else:
         print(f"SKIP (already patched): {rel}")
 
+def patch_qcom_post_boot(t):
+    t = t.replace("echo lz4 > /sys/block/zram0/comp_algorithm", "echo zstd > /sys/block/zram0/comp_algorithm")
+    # Guard vendor ZRAM setup when Android 17 mmd owns zram0 (writeback + zstd).
+    # Uses ro.vendor.dizi.mmd_zram (vendor_public_prop) instead of private mmd_shared_prop.
+    guard_anchor = "function configure_zram_parameters() {\n"
+    guard_snippet = (
+        "function configure_zram_parameters() {\n"
+        "    if [ \"$(getprop ro.vendor.dizi.mmd_zram)\" == \"true\" ]; then\n"
+        "        return\n"
+        "    fi\n"
+    )
+    if 'getprop ro.vendor.dizi.mmd_zram' not in t and guard_anchor in t:
+        t = t.replace(guard_anchor, guard_snippet, 1)
+    return t
+
 patch_file(
     "bin/init.qcom.post_boot.sh",
-    lambda t: t.replace("echo lz4 > /sys/block/zram0/comp_algorithm", "echo zstd > /sys/block/zram0/comp_algorithm"),
-    "switch ZRAM comp_algorithm lz4 -> zstd",
+    patch_qcom_post_boot,
+    "guard ZRAM setup for mmd via ro.vendor.dizi.mmd_zram and switch comp_algorithm lz4 -> zstd",
 )
 
 def patch_kernel_post_boot(t):
     t = t.replace("echo lz4 > /sys/block/zram0/comp_algorithm", "echo zstd > /sys/block/zram0/comp_algorithm")
     t = t.replace("		ra_kb=512\n", "		ra_kb=128\n")
-    # Guard vendor ZRAM setup when Android 17 mmd owns zram0 (writeback + zstd).
+    # Switch existing mmd.zram.enabled guard (private mmd_shared_prop, denied to vendor shell)
+    # to vendor_public_prop ro.vendor.dizi.mmd_zram.
+    t = t.replace('getprop mmd.zram.enabled', 'getprop ro.vendor.dizi.mmd_zram')
     guard_anchor = "function configure_zram_parameters() {\n"
     guard_snippet = (
         "function configure_zram_parameters() {\n"
-        "\tif [ \"$(getprop mmd.zram.enabled)\" == \"true\" ]; then\n"
+        "\tif [ \"$(getprop ro.vendor.dizi.mmd_zram)\" == \"true\" ]; then\n"
         "\t\treturn\n"
         "\tfi\n"
     )
-    if 'getprop mmd.zram.enabled' not in t and guard_anchor in t:
+    if 'getprop ro.vendor.dizi.mmd_zram' not in t and guard_anchor in t:
         t = t.replace(guard_anchor, guard_snippet, 1)
     t = t.replace("echo 180 > /proc/sys/vm/swappiness", "echo 100 > /proc/sys/vm/swappiness")
     return t

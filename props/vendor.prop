@@ -152,7 +152,8 @@ debug.sf.enable_gl_backpressure=1
 debug.sf.enable_hwc_vds=1
 debug.sf.enable_transaction_tracing=false
 debug.sf.hw=0
-debug.sf.latch_unsignaled=1
+debug.sf.latch_unsignaled=0
+debug.sf.auto_latch_unsignaled=0
 debug.sf.late.app.duration=16666666
 debug.sf.late.sf.duration=16666666
 debug.sf.layer_caching_active_layer_timeout_ms=1000
@@ -168,6 +169,9 @@ persist.sys.sf.native_mode=258
 ro.hardware.egl=adreno
 # Use patched Mesa Turnip Vulkan system-wide; revert to "adreno" to fall back to stock.
 ro.hardware.vulkan=turnip
+vendor.mesa.vk.enable.pipeline.cache=true
+# Force sysmem rendering on a710 (TU_DEBUG=sysmem); TU_GMEM is a numeric byte override, not boolean.
+vendor.mesa.tu.debug=sysmem
 ro.opengles.version=196610
 ro.surface_flinger.enable_frame_rate_override=false
 ro.surface_flinger.force_hwc_copy_for_virtual_displays=true
@@ -188,6 +192,9 @@ vendor.media.omx=0
 
 # Touch: force NT36532 max active polling rate while screen is on
 persist.vendor.dizi.touch_max_poll=1
+
+# ZRAM: signal vendor post_boot scripts to skip zram0 setup so Android 17 mmd owns it
+ro.vendor.dizi.mmd_zram=true
 
 # Keystore
 ro.hardware.keystore_desede=true

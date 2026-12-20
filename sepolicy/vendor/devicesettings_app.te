@@ -3,4 +3,5 @@ allow devicesettings_app vendor_sysfs_graphics:file rw_file_perms;
 allow devicesettings_app vendor_sysfs_kgsl:dir search;
 allow devicesettings_app vendor_sysfs_kgsl:{ file lnk_file } rw_file_perms;
 allow devicesettings_app vendor_sysfs_xiaomi_touch:file rw_file_perms;
+set_prop(devicesettings_app, vendor_dizi_touch_prop)
 hal_client_domain(devicesettings_app, vendor_hal_perf)

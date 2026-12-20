@@ -1,0 +1,5 @@
+# Allow apps, system_server, and SurfaceFlinger to read Turnip/Mesa config props.
+# appdomain covers priv_app, platform_app, untrusted_app_all, system_app, devicesettings_app.
+get_prop(appdomain, vendor_mesa_prop)
+get_prop(system_server, vendor_mesa_prop)
+get_prop(surfaceflinger, vendor_mesa_prop)

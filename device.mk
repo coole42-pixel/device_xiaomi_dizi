@@ -205,6 +205,7 @@ PRODUCT_PACKAGES := $(filter-out init.qti.display_boot.sh init.qti.display_boot.
 # Preserve dizi's tuned display/SF values in props/vendor.prop without colliding with display-product.mk,
 # and drop legacy phase_offset_ns props incompatible with debug.sf.use_phase_offsets_as_durations=1.
 DIZI_VENDOR_DISPLAY_PROP_KEYS := \
+    debug.sf.auto_latch_unsignaled \
     debug.sf.disable_client_composition_cache \
     debug.sf.enable_advanced_sf_phase_offset \
     debug.sf.enable_gl_backpressure \

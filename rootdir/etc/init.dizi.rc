@@ -136,9 +136,7 @@ on boot
     write /proc/sys/net/core/default_qdisc fq
 
 on property:mmd.setup_complete=true
-    write /proc/sys/vm/swappiness 100
     write /proc/sys/vm/page-cluster 0
 
 on property:sys.boot_completed=1
-    write /proc/sys/vm/swappiness 100
     write /proc/sys/vm/page-cluster 0
