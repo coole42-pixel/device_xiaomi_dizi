@@ -1,7 +1,7 @@
 From 00011f6b5cad0f629ba06f2b17be6ae2672f5bbf Mon Sep 17 00:00:00 2001
 From: coole42-pixel <coole42-pixel@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 06:28:33 +0000
-Subject: [PATCH 23/23] arm64: configs: ruan: explicitly pin
+Subject: [PATCH 23/24] arm64: configs: ruan: explicitly pin
  CONFIG_ARM64_CONTPTE=y
 
 Already enabled via android15-6.6 backport (with CONFIG_TRANSPARENT_HUGEPAGE=y

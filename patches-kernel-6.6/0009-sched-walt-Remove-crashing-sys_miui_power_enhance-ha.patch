@@ -1,7 +1,7 @@
 From cce3d6998336543baf8499878f40e49a0fa75ead Mon Sep 17 00:00:00 2001
 From: coole42-pixel <coole42-pixel@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 04:39:19 +0000
-Subject: [PATCH 09/23] sched: walt: Remove crashing sys_miui_power_enhance
+Subject: [PATCH 09/24] sched: walt: Remove crashing sys_miui_power_enhance
  handler and trace_printk calls
 
 ---

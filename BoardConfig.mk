@@ -30,7 +30,7 @@ TARGET_ARCH_VARIANT := armv8-a-branchprot
 TARGET_CPU_ABI := arm64-v8a
 TARGET_CPU_ABI2 :=
 TARGET_CPU_VARIANT := generic
-TARGET_CPU_VARIANT_RUNTIME := kryo300
+TARGET_CPU_VARIANT_RUNTIME := cortex-a76
 
 # Audio
 AUDIO_FEATURE_ENABLED_DLKM := true
@@ -96,7 +96,6 @@ BOARD_USES_GENERIC_KERNEL_IMAGE := true
 
 BOARD_KERNEL_CMDLINE := \
     video=vfb:640x400,bpp=32,memsize=3072000 \
-    disable_dma32=on \
     sysctl.kernel.firmware_config.force_sysfs_fallback=1 \
     bootinfo.fingerprint=$(AOSPA_VERSION) \
     mtdoops.fingerprint=$(AOSPA_VERSION) \

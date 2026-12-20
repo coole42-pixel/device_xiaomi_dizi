@@ -1,7 +1,7 @@
 From e9e2c9c5c5f21d52ed50daea19b3dd21d384ddd7 Mon Sep 17 00:00:00 2001
 From: coole42-pixel <coole42-pixel@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 06:16:57 +0000
-Subject: [PATCH 21/23] fs/file.c: backport 6.13 fd allocation fast paths
+Subject: [PATCH 21/24] fs/file.c: backport 6.13 fd allocation fast paths
 
 Backport of Linux 6.13 VFS fd allocation scaling commits:
 - 0c40bf47cf2d: fs/file.c: add fast path in find_next_fd()

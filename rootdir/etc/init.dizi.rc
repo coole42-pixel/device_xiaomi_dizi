@@ -68,6 +68,10 @@ on property:vendor.post_boot.parsed=1
     write /sys/block/dm-0/queue/read_ahead_kb 128
     write /sys/block/dm-1/queue/read_ahead_kb 128
     write /sys/block/dm-2/queue/read_ahead_kb 128
+    write /sys/block/dm-0/queue/iostats 0
+    write /sys/block/dm-1/queue/iostats 0
+    write /sys/block/dm-2/queue/iostats 0
+    write /sys/block/dm-45/queue/iostats 0
 
 service vendor.audio-hal /vendor/bin/hw/android.hardware.audio.service
     override

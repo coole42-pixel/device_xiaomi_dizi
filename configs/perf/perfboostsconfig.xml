@@ -834,7 +834,10 @@
 
     <!-- ADPF PowerHintSession CPU_BOOST_HINT (4174 / 0x0000104E) -->
         <Config
-            Id="0x0000104E" Enable="true" Timeout="200" Target="parrot"
+            Id="0x0000104E" Enable="true" Timeout="200"
+            Resources="0x40800000, 1497, 0x40800100, 1497, 0x40C00000, 2" />
+        <Config
+            Id="0x0000104E" Type="0" Enable="true" Timeout="200"
             Resources="0x40800000, 1497, 0x40800100, 1497, 0x40C00000, 2" />
 
     </PerfBoost>

@@ -1,0 +1,40 @@
+From 083b0a0f897b1a3a88188f43d4569f9cfc19ebe3 Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 08:28:58 +0000
+Subject: [PATCH 24/24] arm64: dts/configs: ruan: drop
+ transparent_hugepage=never and enable CONFIG_BPF_UNPRIV_DEFAULT_OFF
+
+---
+ arch/arm64/boot/dts/ruan/parrot.dtsi | 2 +-
+ arch/arm64/configs/ruan_defconfig    | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/ruan/parrot.dtsi b/arch/arm64/boot/dts/ruan/parrot.dtsi
+index dab09d0c1..7bd73326f 100644
+--- a/arch/arm64/boot/dts/ruan/parrot.dtsi
++++ b/arch/arm64/boot/dts/ruan/parrot.dtsi
+@@ -29,7 +29,7 @@ / {
+ 
+ 	chosen: chosen {
+ 		stdout-path = "/soc/qcom,qup_uart@98c000:115200n8";
+-		bootargs = "loglevel=6 log_buf_len=256K kernel.panic_on_rcu_stall=1 loop.max_part=7 pcie_ports=compat allow_mismatched_32bit_el0 kasan=off rcupdate.rcu_expedited=1 rcu_nocbs=0-7 ftrace_dump_on_oops pstore.compress=none kpti=0 swiotlb=noforce cgroup.memory=nokmem,nosocket kswapd_per_node=2 slub_debug=- allow_file_spec_access cpufreq.default_governor=performance transparent_hugepage=never can.stats_timer=0 disable_dma32=on android12_only.will_be_removed_soon.memblock_nomap_remove=on fw_devlink.strict=1";
++		bootargs = "loglevel=6 log_buf_len=256K kernel.panic_on_rcu_stall=1 loop.max_part=7 pcie_ports=compat allow_mismatched_32bit_el0 kasan=off rcupdate.rcu_expedited=1 rcu_nocbs=0-7 ftrace_dump_on_oops pstore.compress=none kpti=0 swiotlb=noforce cgroup.memory=nokmem,nosocket kswapd_per_node=2 slub_debug=- allow_file_spec_access cpufreq.default_governor=performance can.stats_timer=0 disable_dma32=on android12_only.will_be_removed_soon.memblock_nomap_remove=on fw_devlink.strict=1";
+ 	};
+ 
+ 	memory { device_type = "memory"; reg = <0 0 0 0>; };
+diff --git a/arch/arm64/configs/ruan_defconfig b/arch/arm64/configs/ruan_defconfig
+index 8c78d0d6f..673f1048b 100644
+--- a/arch/arm64/configs/ruan_defconfig
++++ b/arch/arm64/configs/ruan_defconfig
+@@ -7,7 +7,7 @@ CONFIG_HIGH_RES_TIMERS=y
+ CONFIG_BPF_SYSCALL=y
+ CONFIG_BPF_JIT=y
+ CONFIG_BPF_JIT_ALWAYS_ON=y
+-# CONFIG_BPF_UNPRIV_DEFAULT_OFF is not set
++CONFIG_BPF_UNPRIV_DEFAULT_OFF=y
+ CONFIG_BPF_LSM=y
+ CONFIG_PREEMPT=y
+ CONFIG_IRQ_TIME_ACCOUNTING=y
+-- 
+2.43.0
+

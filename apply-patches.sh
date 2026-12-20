@@ -461,6 +461,19 @@ def patch_kernel_post_boot(t):
     if 'getprop ro.vendor.dizi.mmd_zram' not in t and guard_anchor in t:
         t = t.replace(guard_anchor, guard_snippet, 1)
     t = t.replace("echo 180 > /proc/sys/vm/swappiness", "echo 100 > /proc/sys/vm/swappiness")
+    ra_anchor = "\t\t\techo $ra_kb > $dm\n"
+    iostats_snippet = (
+        "\t\t\techo $ra_kb > $dm\n"
+        "\t\t\tcase \"$dm\" in\n"
+        "\t\t\t\t*/dm-*)\n"
+        "\t\t\t\t\tif [ -f \"$(dirname $dm)/iostats\" ]; then\n"
+        "\t\t\t\t\t\techo 0 > \"$(dirname $dm)/iostats\"\n"
+        "\t\t\t\t\tfi\n"
+        "\t\t\t\t\t;;\n"
+        "\t\t\tesac\n"
+    )
+    if '*/dm-*' not in t and ra_anchor in t:
+        t = t.replace(ra_anchor, iostats_snippet, 1)
     return t
 
 patch_file(
@@ -539,12 +552,32 @@ def patch_qti_kernel_rc(t):
         r"\g<1>128",
         t,
     )
+    t = re.sub(
+        r"^[ \t]*exec_background .*init\.qti\.write\.sh /sys/devices/virtual/cvp/cvp/boot 1\r?\n",
+        "",
+        t,
+        flags=re.M,
+    )
     return t
 
 patch_file(
     "etc/init/hw/init.qti.kernel.rc",
     patch_qti_kernel_rc,
-    "switch UFS sda..sdh scheduler bfq/none -> adios, drop slice_idle, set dm-0..2 readahead 128",
+    "switch UFS sda..sdh scheduler bfq/none -> adios, drop slice_idle, set dm-0..2 readahead 128, drop cvp/boot hang",
+)
+
+def patch_vendor_sensors_rc(t):
+    return re.sub(
+        r"^[ \t]*exec_background .*init\.qti\.write\.sh /sys/kernel/boot_slpi/boot 1\r?\n",
+        "",
+        t,
+        flags=re.M,
+    )
+
+patch_file(
+    "etc/init/init.vendor.sensors.rc",
+    patch_vendor_sensors_rc,
+    "drop hanging boot_slpi write (dizi uses ADSP sensors via boot_adsp)",
 )
 PY
 fi

@@ -1,7 +1,7 @@
 From 37323410d46ecbeb17835b1edd6ffb5d975b20d3 Mon Sep 17 00:00:00 2001
 From: coole42-pixel <coole42-pixel@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 04:39:19 +0000
-Subject: [PATCH 10/23] misc: securemsm: Use CONFIG_QSEECOM instead of
+Subject: [PATCH 10/24] misc: securemsm: Use CONFIG_QSEECOM instead of
  CONFIG_QSEECOM_COMPAT for smcinvoke listener callbacks
 
 ---

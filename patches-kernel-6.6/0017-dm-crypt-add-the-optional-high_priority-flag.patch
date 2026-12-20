@@ -1,7 +1,7 @@
 From e3032980d1863e542e0f4f484950aaaa21fa80e4 Mon Sep 17 00:00:00 2001
 From: coole42-pixel <coole42-pixel@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 05:58:07 +0000
-Subject: [PATCH 17/23] dm-crypt: add the optional "high_priority" flag
+Subject: [PATCH 17/24] dm-crypt: add the optional "high_priority" flag
 
 Backport of Linux 6.10 commit 5268de78e1e61c828174cb2ac7d9c566a97cce69
 Adapted dm-crypt target version bump from 1.25->1.26 to 1.24->1.25 for 6.6.57.

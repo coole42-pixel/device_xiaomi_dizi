@@ -1,7 +1,7 @@
 From 5f06a03742de105a124f3571e1eac9ac7c0b6a4a Mon Sep 17 00:00:00 2001
 From: coole42-pixel <coole42-pixel@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 05:59:43 +0000
-Subject: [PATCH 18/23] block: add ADIOS 3.3.0 I/O scheduler and set as default
+Subject: [PATCH 18/24] block: add ADIOS 3.3.0 I/O scheduler and set as default
 
 Backport of firelzrd/adios 0001-linux6.12.44-ADIOS-3.3.0.patch and
 0002-Make-ADIOS-the-Default-I-O-scheduler.patch (firelzrd/adios@8e7feddde8).
