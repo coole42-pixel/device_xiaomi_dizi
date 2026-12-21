@@ -1,0 +1,106 @@
+From a408a41ea5d999c489adc3837804f8c83b6f08f0 Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 09:42:45 +0000
+Subject: [PATCH 2/6] futex: inline user space access helpers (backport
+ 43a43faf5376)
+
+---
+ kernel/futex/core.c  | 22 ----------------------
+ kernel/futex/futex.h | 41 +++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 39 insertions(+), 24 deletions(-)
+
+diff --git a/kernel/futex/core.c b/kernel/futex/core.c
+index ce832b0e5..0f7da3f7e 100644
+--- a/kernel/futex/core.c
++++ b/kernel/futex/core.c
+@@ -451,28 +451,6 @@ struct futex_q *futex_top_waiter(struct futex_hash_bucket *hb, union futex_key *
+ 	return NULL;
+ }
+ 
+-int futex_cmpxchg_value_locked(u32 *curval, u32 __user *uaddr, u32 uval, u32 newval)
+-{
+-	int ret;
+-
+-	pagefault_disable();
+-	ret = futex_atomic_cmpxchg_inatomic(curval, uaddr, uval, newval);
+-	pagefault_enable();
+-
+-	return ret;
+-}
+-
+-int futex_get_value_locked(u32 *dest, u32 __user *from)
+-{
+-	int ret;
+-
+-	pagefault_disable();
+-	ret = __get_user(*dest, from);
+-	pagefault_enable();
+-
+-	return ret ? -EFAULT : 0;
+-}
+-
+ /**
+  * wait_for_owner_exiting - Block until the owner has exited
+  * @ret: owner's current futex lock status
+diff --git a/kernel/futex/futex.h b/kernel/futex/futex.h
+index b5379c0e6..cfae9f6af 100644
+--- a/kernel/futex/futex.h
++++ b/kernel/futex/futex.h
+@@ -5,6 +5,7 @@
+ #include <linux/futex.h>
+ #include <linux/rtmutex.h>
+ #include <linux/sched/wake_q.h>
++#include <linux/uaccess.h>
+ 
+ #ifdef CONFIG_PREEMPT_RT
+ #include <linux/rcuwait.h>
+@@ -147,8 +148,44 @@ extern void futex_wait_queue(struct futex_hash_bucket *hb, struct futex_q *q,
+ extern void futex_wake_mark(struct wake_q_head *wake_q, struct futex_q *q);
+ 
+ extern int fault_in_user_writeable(u32 __user *uaddr);
+-extern int futex_cmpxchg_value_locked(u32 *curval, u32 __user *uaddr, u32 uval, u32 newval);
+-extern int futex_get_value_locked(u32 *dest, u32 __user *from);
++
++static inline int futex_cmpxchg_value_locked(u32 *curval, u32 __user *uaddr, u32 uval, u32 newval)
++{
++	int ret;
++
++	pagefault_disable();
++	ret = futex_atomic_cmpxchg_inatomic(curval, uaddr, uval, newval);
++	pagefault_enable();
++
++	return ret;
++}
++
++static inline int futex_read_inatomic(u32 *dest, u32 __user *from)
++{
++	u32 val;
++
++	if (!user_read_access_begin(from, sizeof(*from)))
++		return -EFAULT;
++	unsafe_get_user(val, from, Efault);
++	user_read_access_end();
++	*dest = val;
++	return 0;
++Efault:
++	user_read_access_end();
++	return -EFAULT;
++}
++
++static inline int futex_get_value_locked(u32 *dest, u32 __user *from)
++{
++	int ret;
++
++	pagefault_disable();
++	ret = futex_read_inatomic(dest, from);
++	pagefault_enable();
++
++	return ret;
++}
++
+ extern struct futex_q *futex_top_waiter(struct futex_hash_bucket *hb, union futex_key *key);
+ 
+ extern void __futex_unqueue(struct futex_q *q);
+-- 
+2.43.0
+

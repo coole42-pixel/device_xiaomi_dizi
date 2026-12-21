@@ -1,0 +1,28 @@
+From eccef9c09c3dc85f81a9c8ece0aca4f8c0fdc32c Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 15:54:22 +0000
+Subject: [PATCH 6/6] interconnect: debugfs-client: use read-only mode 0444 for
+ debugfs_create_str
+
+---
+ drivers/interconnect/debugfs-client.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/interconnect/debugfs-client.c b/drivers/interconnect/debugfs-client.c
+index 36f415cac..62d4245ad 100644
+--- a/drivers/interconnect/debugfs-client.c
++++ b/drivers/interconnect/debugfs-client.c
+@@ -157,8 +157,8 @@ int icc_debugfs_client_init(struct dentry *icc_dir)
+ 
+ 	client_dir = debugfs_create_dir("test_client", icc_dir);
+ 
+-	debugfs_create_str("src_node", 0600, client_dir, &src_node);
+-	debugfs_create_str("dst_node", 0600, client_dir, &dst_node);
++	debugfs_create_str("src_node", 0444, client_dir, &src_node);
++	debugfs_create_str("dst_node", 0444, client_dir, &dst_node);
+ 	debugfs_create_file("get", 0200, client_dir, NULL, &icc_get_fops);
+ 	debugfs_create_u32("avg_bw", 0600, client_dir, &avg_bw);
+ 	debugfs_create_u32("peak_bw", 0600, client_dir, &peak_bw);
+-- 
+2.43.0
+

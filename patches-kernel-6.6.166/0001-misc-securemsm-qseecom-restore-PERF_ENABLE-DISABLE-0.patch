@@ -1,0 +1,250 @@
+From a1deef8112a3322dba341f15255f1b8a7711f915 Mon Sep 17 00:00:00 2001
+From: coole42-pixel <coole42-pixel@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 09:42:29 +0000
+Subject: [PATCH 1/6] misc: securemsm: qseecom: restore PERF_ENABLE/DISABLE
+ (0x970b/0x970c) and SET_BUS_SCALING ioctls
+
+---
+ .../include/uapi/linux/qseecom_32bit_impl.h   |   9 ++
+ .../include/uapi/linux/qseecom_api.h          |   9 ++
+ drivers/misc/securemsm/qseecom/qseecom.c      | 126 ++++++++++++++++++
+ .../securemsm/qseecom/qseecom_32bit_impl.c    |  15 ++-
+ 4 files changed, 158 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/misc/securemsm/include/uapi/linux/qseecom_32bit_impl.h b/drivers/misc/securemsm/include/uapi/linux/qseecom_32bit_impl.h
+index d035f1ff1..b6bcee3a1 100644
+--- a/drivers/misc/securemsm/include/uapi/linux/qseecom_32bit_impl.h
++++ b/drivers/misc/securemsm/include/uapi/linux/qseecom_32bit_impl.h
+@@ -263,6 +263,12 @@ extern long qseecom_ioctl(struct file *file,
+ #define QSEECOM_IOCTL_GET_QSEOS_VERSION_REQ_32BIT \
+ 	_IOWR(QSEECOM_IOC_MAGIC, 10, struct qseecom_qseos_version_req_32bit)
+ 
++#define QSEECOM_IOCTL_PERF_ENABLE_REQ_32BIT \
++	_IO(QSEECOM_IOC_MAGIC, 11)
++
++#define QSEECOM_IOCTL_PERF_DISABLE_REQ_32BIT \
++	_IO(QSEECOM_IOC_MAGIC, 12)
++
+ #define QSEECOM_IOCTL_LOAD_EXTERNAL_ELF_REQ_32BIT \
+ 	_IOWR(QSEECOM_IOC_MAGIC, 13, struct qseecom_load_img_req_32bit)
+ 
+@@ -292,6 +298,9 @@ extern long qseecom_ioctl(struct file *file,
+ 	_IOWR(QSEECOM_IOC_MAGIC, 21, \
+ 				struct qseecom_send_modfd_listener_resp_32bit)
+ 
++#define QSEECOM_IOCTL_SET_BUS_SCALING_REQ_32BIT \
++	_IOWR(QSEECOM_IOC_MAGIC, 23, int)
++
+ #define QSEECOM_IOCTL_UPDATE_KEY_USER_INFO_REQ_32BIT \
+ 	_IOWR(QSEECOM_IOC_MAGIC, 24, \
+ 			struct qseecom_update_key_userinfo_req_32bit)
+diff --git a/drivers/misc/securemsm/include/uapi/linux/qseecom_api.h b/drivers/misc/securemsm/include/uapi/linux/qseecom_api.h
+index 56cad6c24..983118046 100644
+--- a/drivers/misc/securemsm/include/uapi/linux/qseecom_api.h
++++ b/drivers/misc/securemsm/include/uapi/linux/qseecom_api.h
+@@ -172,6 +172,12 @@ struct file;
+ #define QSEECOM_IOCTL_GET_QSEOS_VERSION_REQ \
+ 	_IOWR(QSEECOM_IOC_MAGIC, 10, struct qseecom_qseos_version_req)
+ 
++#define QSEECOM_IOCTL_PERF_ENABLE_REQ \
++	_IO(QSEECOM_IOC_MAGIC, 11)
++
++#define QSEECOM_IOCTL_PERF_DISABLE_REQ \
++	_IO(QSEECOM_IOC_MAGIC, 12)
++
+ #define QSEECOM_IOCTL_LOAD_EXTERNAL_ELF_REQ \
+ 	_IOWR(QSEECOM_IOC_MAGIC, 13, struct qseecom_load_img_req)
+ 
+@@ -187,6 +193,9 @@ struct file;
+ #define QSEECOM_IOCTL_SEND_MODFD_RESP \
+ 	_IOWR(QSEECOM_IOC_MAGIC, 21, struct qseecom_send_modfd_listener_resp)
+ 
++#define QSEECOM_IOCTL_SET_BUS_SCALING_REQ \
++	_IOWR(QSEECOM_IOC_MAGIC, 23, int)
++
+ #define QSEECOM_IOCTL_SEND_MODFD_CMD_64_REQ \
+ 	_IOWR(QSEECOM_IOC_MAGIC, 35, struct qseecom_send_modfd_cmd_req)
+ 
+diff --git a/drivers/misc/securemsm/qseecom/qseecom.c b/drivers/misc/securemsm/qseecom/qseecom.c
+index 720e08c40..bce66deea 100644
+--- a/drivers/misc/securemsm/qseecom/qseecom.c
++++ b/drivers/misc/securemsm/qseecom/qseecom.c
+@@ -2128,6 +2128,46 @@ static int qseecom_perf_enable(struct qseecom_dev_handle *data)
+ 	return ret;
+ }
+ 
++static int qseecom_scale_bus_bandwidth(struct qseecom_dev_handle *data,
++						void __user *argp)
++{
++	int32_t ret = 0;
++	int32_t req_mode;
++
++	if (qseecom.no_clock_support)
++		return 0;
++
++	ret = copy_from_user(&req_mode, argp, sizeof(req_mode));
++	if (ret) {
++		pr_err("copy_from_user failed\n");
++		return -EFAULT;
++	}
++	if (req_mode > HIGH || req_mode < INACTIVE) {
++		pr_err("Invalid bandwidth mode (%d)\n", req_mode);
++		return -EINVAL;
++	}
++
++	if (qseecom.support_bus_scaling) {
++		mutex_lock(&qsee_bw_mutex);
++		ret = __qseecom_register_bus_bandwidth_needs(data, req_mode);
++		mutex_unlock(&qsee_bw_mutex);
++	} else {
++		pr_debug("Bus scaling feature is NOT enabled\n");
++		pr_debug("request bandwidth mode %d for the client\n",
++				req_mode);
++		if (req_mode != INACTIVE) {
++			ret = qseecom_perf_enable(data);
++			if (ret)
++				pr_err("Failed to vote for clock with err %d\n",
++						ret);
++		} else {
++			qsee_disable_clock_vote(data, CLK_DFAB);
++			qsee_disable_clock_vote(data, CLK_SFPB);
++		}
++	}
++	return ret;
++}
++
+ static void __qseecom_add_bw_scale_down_timer(uint32_t duration)
+ {
+ 	if (qseecom.no_clock_support)
+@@ -8125,6 +8165,92 @@ long qseecom_ioctl(struct file *file,
+ 		atomic_dec(&data->ioctl_count);
+ 		break;
+ 	}
++	case QSEECOM_IOCTL_PERF_ENABLE_REQ: {
++		mutex_lock(&app_access_lock);
++		if ((data->type != QSEECOM_GENERIC) &&
++			(data->type != QSEECOM_CLIENT_APP) &&
++			(data->type != QSEECOM_SECURE_SERVICE)) {
++			pr_err("perf enable req: invalid handle (%d)\n",
++								data->type);
++			mutex_unlock(&app_access_lock);
++			ret = -EINVAL;
++			break;
++		}
++		if ((data->type == QSEECOM_CLIENT_APP) &&
++			(data->client.app_id == 0)) {
++			pr_err("perf enable req:invalid handle(%d) appid(%d)\n",
++					data->type, data->client.app_id);
++			mutex_unlock(&app_access_lock);
++			ret = -EINVAL;
++			break;
++		}
++		atomic_inc(&data->ioctl_count);
++		if (qseecom.support_bus_scaling) {
++			mutex_lock(&qsee_bw_mutex);
++			__qseecom_register_bus_bandwidth_needs(data, HIGH);
++			mutex_unlock(&qsee_bw_mutex);
++		} else {
++			ret = qseecom_perf_enable(data);
++			if (ret)
++				pr_err("Fail to vote for clocks %d\n", ret);
++		}
++		atomic_dec(&data->ioctl_count);
++		mutex_unlock(&app_access_lock);
++		break;
++	}
++	case QSEECOM_IOCTL_PERF_DISABLE_REQ: {
++		mutex_lock(&app_access_lock);
++		if ((data->type != QSEECOM_GENERIC) &&
++			(data->type != QSEECOM_CLIENT_APP) &&
++			(data->type != QSEECOM_SECURE_SERVICE)) {
++			pr_err("perf disable req: invalid handle (%d)\n",
++								data->type);
++			mutex_unlock(&app_access_lock);
++			ret = -EINVAL;
++			break;
++		}
++		if ((data->type == QSEECOM_CLIENT_APP) &&
++			(data->client.app_id == 0)) {
++			pr_err("perf disable: invalid handle (%d)app_id(%d)\n",
++					data->type, data->client.app_id);
++			mutex_unlock(&app_access_lock);
++			ret = -EINVAL;
++			break;
++		}
++		atomic_inc(&data->ioctl_count);
++		if (!qseecom.support_bus_scaling) {
++			qsee_disable_clock_vote(data, CLK_DFAB);
++			qsee_disable_clock_vote(data, CLK_SFPB);
++		} else {
++			mutex_lock(&qsee_bw_mutex);
++			qseecom_unregister_bus_bandwidth_needs(data);
++			mutex_unlock(&qsee_bw_mutex);
++		}
++		atomic_dec(&data->ioctl_count);
++		mutex_unlock(&app_access_lock);
++		break;
++	}
++	case QSEECOM_IOCTL_SET_BUS_SCALING_REQ: {
++		/* If crypto clock is not handled by HLOS, return directly. */
++		if (qseecom.no_clock_support) {
++			pr_debug("crypto clock is not handled by HLOS\n");
++			break;
++		}
++		mutex_lock(&app_access_lock);
++		if ((data->client.app_id == 0) ||
++			(data->type != QSEECOM_CLIENT_APP)) {
++			pr_err("set bus scale: invalid handle (%d) appid(%d)\n",
++					data->type, data->client.app_id);
++			mutex_unlock(&app_access_lock);
++			ret = -EINVAL;
++			break;
++		}
++		atomic_inc(&data->ioctl_count);
++		ret = qseecom_scale_bus_bandwidth(data, argp);
++		atomic_dec(&data->ioctl_count);
++		mutex_unlock(&app_access_lock);
++		break;
++	}
+ 	case QSEECOM_IOCTL_LOAD_EXTERNAL_ELF_REQ: {
+ 		mutex_lock(&app_access_lock);
+ 		if (data->type != QSEECOM_GENERIC) {
+diff --git a/drivers/misc/securemsm/qseecom/qseecom_32bit_impl.c b/drivers/misc/securemsm/qseecom/qseecom_32bit_impl.c
+index 876af4ef2..7d4ed4331 100644
+--- a/drivers/misc/securemsm/qseecom/qseecom_32bit_impl.c
++++ b/drivers/misc/securemsm/qseecom/qseecom_32bit_impl.c
+@@ -514,6 +514,12 @@ static unsigned int convert_cmd(unsigned int cmd)
+ 		return QSEECOM_IOCTL_SET_MEM_PARAM_REQ;
+ 	case QSEECOM_IOCTL_GET_QSEOS_VERSION_REQ_32BIT:
+ 		return QSEECOM_IOCTL_GET_QSEOS_VERSION_REQ;
++	case QSEECOM_IOCTL_PERF_ENABLE_REQ_32BIT:
++		return QSEECOM_IOCTL_PERF_ENABLE_REQ;
++	case QSEECOM_IOCTL_PERF_DISABLE_REQ_32BIT:
++		return QSEECOM_IOCTL_PERF_DISABLE_REQ;
++	case QSEECOM_IOCTL_SET_BUS_SCALING_REQ_32BIT:
++		return QSEECOM_IOCTL_SET_BUS_SCALING_REQ;
+ 	case QSEECOM_IOCTL_LOAD_EXTERNAL_ELF_REQ_32BIT:
+ 		return QSEECOM_IOCTL_LOAD_EXTERNAL_ELF_REQ;
+ 	case QSEECOM_IOCTL_APP_LOADED_QUERY_REQ_32BIT:
+@@ -563,10 +569,17 @@ long qseecom_ioctl_32bit(struct file *file,
+ 	case QSEECOM_IOCTL_RECEIVE_REQ_32BIT:
+ 	case QSEECOM_IOCTL_SEND_RESP_REQ_32BIT:
+ 	case QSEECOM_IOCTL_UNLOAD_APP_REQ_32BIT:
+-	case QSEECOM_IOCTL_UNLOAD_EXTERNAL_ELF_REQ_32BIT: {
++	case QSEECOM_IOCTL_UNLOAD_EXTERNAL_ELF_REQ_32BIT:
++	case QSEECOM_IOCTL_PERF_ENABLE_REQ_32BIT:
++	case QSEECOM_IOCTL_PERF_DISABLE_REQ_32BIT: {
+ 		return qseecom_ioctl(file, convert_cmd(cmd), 0);
+ 	}
+ 	break;
++	case QSEECOM_IOCTL_SET_BUS_SCALING_REQ_32BIT: {
++		return qseecom_ioctl(file, convert_cmd(cmd),
++						(unsigned long)compat_ptr(arg));
++	}
++	break;
+ 	case QSEECOM_IOCTL_REGISTER_LISTENER_REQ_32BIT: {
+ 		struct qseecom_register_listener_req_32bit __user *data32;
+ 		struct qseecom_register_listener_req *data;
+-- 
+2.43.0
+
